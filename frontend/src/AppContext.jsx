@@ -9,7 +9,7 @@ const AppContext = createContext(null);
 export function AppProvider({ children }) {
   // Shared workspace state
   const [allDatasets, setAllDatasets] = useState([]);
-  const [selectedTables, setSelectedTables] = useState([]);
+  const [selectedTables, setSelectedTablesState] = useState([]);
   const [currentTable, setCurrentTable] = useState(null);
   const [currentResult, setCurrentResult] = useState(null);
   const [currentSQL, setCurrentSQL] = useState('');
@@ -21,6 +21,13 @@ export function AppProvider({ children }) {
   const [llmProvider, setLlmProvider] = useState(() => readPref('prism:llm-provider', 'ollama'));
   const [llmModel, setLlmModel] = useState(() => readPref('prism:llm-model', ''));
   const [llmApiKey, setLlmApiKey] = useState('');
+
+  // A new selection moves away from any MySQL table, so questions stop going
+  // to that connection. An updater function only trims the current selection.
+  const setSelectedTables = useCallback(next => {
+    if (typeof next !== 'function') sessionStorage.removeItem('mysql_connection');
+    setSelectedTablesState(next);
+  }, []);
 
   useEffect(() => { writePref('prism:llm-provider', llmProvider); }, [llmProvider]);
   useEffect(() => { writePref('prism:llm-model', llmModel); }, [llmModel]);

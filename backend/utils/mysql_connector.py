@@ -1,5 +1,6 @@
 import pymysql
 import pymysql.cursors
+import ipaddress
 import os
 import json
 from cryptography.fernet import Fernet
@@ -28,7 +29,24 @@ def decrypt_password(encrypted: str) -> str:
     cipher = Fernet(key)
     return cipher.decrypt(encrypted.encode()).decode()
 
-def get_connection(host: str, port: int, database: str, 
+def is_loopback(host: str) -> bool:
+    if host.lower() == 'localhost':
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+def tls_options(host: str) -> dict:
+    # Traffic to this machine never crosses a network, so PyMySQL's default is
+    # fine: encrypt if the server offers it. Anywhere else TLS is required, and
+    # PyMySQL refuses before sending the password if the server can't do it.
+    # Without a CA the link is encrypted but the server's identity isn't checked.
+    if is_loopback(host):
+        return {}
+    return {"ssl": {"ca": os.getenv("PRISM_MYSQL_SSL_CA") or None}}
+
+def get_connection(host: str, port: int, database: str,
                    username: str, password: str) -> pymysql.connections.Connection:
     return pymysql.connect(
         host=host,
@@ -40,8 +58,8 @@ def get_connection(host: str, port: int, database: str,
         connect_timeout=10,
         read_timeout=30,
         write_timeout=30,
-        ssl=False,
-        auth_plugin_map={'caching_sha2_password': 'caching_sha2_password'}
+        auth_plugin_map={'caching_sha2_password': 'caching_sha2_password'},
+        **tls_options(host)
     )
 
 def test_connection(host: str, port: int, database: str,
@@ -59,7 +77,11 @@ def test_connection(host: str, port: int, database: str,
         }
     except pymysql.err.OperationalError as e:
         code = e.args[0]
-        if code == 2003:
+        if code == 2026:
+            return {"success": False, "message": f"The MySQL server at {host} doesn't offer an encrypted connection. Prism requires TLS for servers on another machine, so enable TLS on the server."}
+        elif code == 2003 and 'SSL' in str(e):
+            return {"success": False, "message": f"Couldn't set up an encrypted connection to {host}. Check the server's TLS setup and, if set, the certificate in PRISM_MYSQL_SSL_CA."}
+        elif code == 2003:
             return {"success": False, "message": f"Cannot reach server at {host}:{port}. Check host and port."}
         elif code == 2013:
             return {"success": False, "message": "Connection timed out. Check if MySQL is running."}
@@ -78,7 +100,7 @@ def test_connection(host: str, port: int, database: str,
         if 'caching_sha2_password' in msg:
             return {"success": False, "message": "Authentication plugin issue. Run in MySQL: ALTER USER '{username}'@'{host}' IDENTIFIED WITH mysql_native_password BY 'your_password'; FLUSH PRIVILEGES;"}
         elif 'SSL' in msg:
-            return {"success": False, "message": "SSL connection failed. Try disabling SSL or check your MySQL SSL config."}
+            return {"success": False, "message": "Encrypted connection failed. Check your MySQL server's TLS configuration."}
         return {"success": False, "message": f"Unexpected error: {msg}"}
 
 def get_schema(host: str, port: int, database: str,

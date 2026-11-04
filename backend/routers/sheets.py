@@ -3,7 +3,7 @@ from pydantic import BaseModel
 from typing import Optional
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from utils.db import get_connection, init_db
+from utils.db import get_connection, get_readonly_connection, init_db
 from utils.sql_validator import sanitize_table_name
 from utils.sheets import read_sheet, write_sheet
 from utils.ingestion import clean_dataframe, get_schema
@@ -73,7 +73,8 @@ async def export_to_sheets(req: SheetExportRequest):
     if not valid:
         raise HTTPException(status_code=400, detail=f"SQL validation failed: {reason}")
 
-    conn = get_connection()
+    init_db()
+    conn = get_readonly_connection()
     try:
         df = pd.read_sql_query(req.sql, conn)
     except Exception as e:

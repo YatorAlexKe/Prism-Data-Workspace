@@ -110,15 +110,16 @@ export default function Connections() {
   };
 
   const goQueryWithConnection = (conn, tableName) => {
-    // Store connection context in sessionStorage for query execution
+    // Set app state so Query page knows what's selected
+    setCurrentTable(tableName);
+    setSelectedTables([tableName]);
+    // Store connection context in sessionStorage for query execution. Comes
+    // after setSelectedTables, which clears any earlier connection.
     sessionStorage.setItem('mysql_connection', JSON.stringify({
       connection_id: conn.id,
       connection_name: conn.name,
       table_name: tableName
     }));
-    // Set app state so Query page knows what's selected
-    setCurrentTable(tableName);
-    setSelectedTables([tableName]);
     navigate('/query');
   };
 

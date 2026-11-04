@@ -132,11 +132,15 @@ useEffect(() => {
   });
 
   const toggleTableSelect = (name) => {
+    // A MySQL table has no chip to untick here, so picking a local table replaces it.
+    const leavingMysql = Boolean(sessionStorage.getItem('mysql_connection'));
+    const current = leavingMysql ? [] : selectedTables;
+    if (leavingMysql) setLastTurn(null); // its SQL doesn't apply to a local table
     let next;
-    if (selectedTables.includes(name)) {
-      next = selectedTables.filter(t => t !== name);
+    if (current.includes(name)) {
+      next = current.filter(t => t !== name);
     } else {
-      next = [...selectedTables, name];
+      next = [...current, name];
     }
     setSelectedTables(next);
     setCurrentTable(next[next.length - 1] || null);
@@ -180,7 +184,6 @@ useEffect(() => {
           question: q,
           ...llm
         };
-        sessionStorage.removeItem('mysql_connection');
       } else if (selectedTables.length > 1) {
         url = `${API}/query/multi-table`;
         body = { table_names: selectedTables, question: q, ...llm };

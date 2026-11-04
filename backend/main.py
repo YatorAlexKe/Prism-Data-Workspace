@@ -1,20 +1,24 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 import os
 
 from routers import ingest, query, profile, projects, schema, sheets, connections, models
+from utils.origins import OriginGuard, allowed_hosts, allowed_origins
 
 app = FastAPI(title="Prism — AI Data Workspace", version="2.0.0")
 
+origins = allowed_origins()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(OriginGuard, origins=origins)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts(origins))
 
 app.include_router(ingest.router,       prefix="/api", tags=["ingest"])
 app.include_router(query.router,        prefix="/api", tags=["query"])

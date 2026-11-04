@@ -10,7 +10,8 @@ export default function Sidebar() {
   // Equivalent of the old goQueryWith(): select the dataset and route to the
   // query page. Sets currentTable so the schema panel knows what to load.
   const goQueryWith = (tableName) => {
-    if (!selectedTables.includes(tableName)) {
+    // A MySQL table can share its name with a local dataset, so also switch then.
+    if (!selectedTables.includes(tableName) || sessionStorage.getItem('mysql_connection')) {
       setSelectedTables([tableName]);
       setCurrentTable(tableName);
     }

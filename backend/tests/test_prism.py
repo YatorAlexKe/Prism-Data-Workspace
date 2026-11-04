@@ -373,6 +373,206 @@ def test_suggestions_fit_the_columns():
     assert "Total revenue per month" in s
     assert not any('year' in q.lower() for q in s)     # years are labels, not measures
 
+def _temp_prism_db(fn):
+    """Run fn against a throwaway Prism database, in a folder with a space like the real one."""
+    import tempfile
+    import utils.db as db
+    original = db.DB_PATH
+    with tempfile.TemporaryDirectory(prefix='prism test ', ignore_cleanup_errors=True) as folder:
+        db.DB_PATH = os.path.join(folder, 'prism.db')
+        try:
+            db.init_db()
+            conn = db.get_connection()
+            conn.execute("CREATE TABLE s (region TEXT, total REAL)")
+            conn.execute("INSERT INTO s VALUES ('North', 5)")
+            conn.commit()
+            conn.close()
+            return fn(db)
+        finally:
+            db.DB_PATH = original
+
+def test_readonly_connection_refuses_writes():
+    import sqlite3
+    def check(db):
+        ro = db.get_readonly_connection()
+        try:
+            assert ro.execute("SELECT region FROM s").fetchone()['region'] == 'North'
+            try:
+                ro.execute("DROP TABLE s")
+                assert False, "expected the write to be refused"
+            except sqlite3.OperationalError as e:
+                assert 'readonly' in str(e)
+        finally:
+            ro.close()
+    _temp_prism_db(check)
+
+def test_direct_sql_cannot_write_even_past_the_validator():
+    """Second layer: if the validator misses something, SQLite still refuses it."""
+    import asyncio
+    from fastapi import HTTPException
+    import routers.query as q
+    def check(db):
+        original = q.validate_sql
+        q.validate_sql = lambda sql: (True, 'OK')
+        try:
+            asyncio.run(q.execute_direct_sql(q.DirectSQLRequest(table_name='s', sql="DROP TABLE s")))
+            assert False, "expected the write to be refused"
+        except HTTPException as e:
+            assert 'readonly' in e.detail
+        finally:
+            q.validate_sql = original
+        conn = db.get_connection()
+        assert conn.execute("SELECT COUNT(*) FROM s").fetchone()[0] == 1
+        conn.close()
+    _temp_prism_db(check)
+
+def test_nl_query_runs_read_only_and_still_logs_history():
+    import asyncio
+    import routers.query as q
+    reply = '{"status": "answer", "interpretation": "Total", "sql": "SELECT SUM(total) AS t FROM s"}'
+    def check(db):
+        req = q.QueryRequest(table_name='s', question='What is the sum of total?')
+        out = _with_llm(_scripted_llm([reply]), lambda nl: asyncio.run(q.natural_language_query(req)))
+        assert out['result']['rows'] == [{'t': 5.0}]
+        conn = db.get_connection()
+        assert conn.execute("SELECT COUNT(*) FROM query_history").fetchone()[0] == 1
+        conn.close()
+    _temp_prism_db(check)
+
+def test_local_export_runs_read_only():
+    import asyncio
+    from fastapi import HTTPException
+    import routers.query as q
+    def check(db):
+        original = q.validate_sql
+        q.validate_sql = lambda sql: (True, 'OK')
+        try:
+            asyncio.run(q.export_results(q.ExportRequest(sql="DROP TABLE s", table_name='s', format='csv')))
+            assert False, "expected the write to be refused"
+        except HTTPException as e:
+            assert 'readonly' in e.detail
+        finally:
+            q.validate_sql = original
+    _temp_prism_db(check)
+
+def test_mysql_export_is_read_only_and_reads_dict_rows():
+    import asyncio
+    from decimal import Decimal
+    import routers.connections as c
+    import routers.query as q
+    import utils.mysql_connector as m
+    statements = []
+    class FakeCursor:
+        description = [('region',), ('total',)]
+        def execute(self, sql, *args):
+            statements.append(sql)
+        def fetchall(self):
+            return [{'region': 'North', 'total': Decimal('5')}]
+    class FakeConnection:
+        def cursor(self):
+            return FakeCursor()
+        def close(self):
+            pass
+    async def body(response):
+        return b''.join([chunk async for chunk in response.body_iterator])
+    def check(db):
+        c.init_connections_table()
+        conn = db.get_connection()
+        conn.execute("INSERT INTO db_connections (name, host, database_name, username, encrypted_password) "
+                     "VALUES ('d', 'h', 'n', 'u', 'p')")
+        conn.commit()
+        conn.close()
+        originals = m.get_connection, m.decrypt_password
+        m.get_connection, m.decrypt_password = (lambda *a: FakeConnection()), (lambda p: p)
+        try:
+            req = q.ExportRequest(sql="SELECT region, total FROM s", table_name='s', format='csv', connection_id=1)
+            response = asyncio.run(q.export_results(req))
+            assert asyncio.run(body(response)).splitlines() == [b'region,total', b'North,5']
+            req = q.ExportRequest(sql="SELECT region, total FROM s", table_name='s', format='xlsx', connection_id=1)
+            assert asyncio.run(body(asyncio.run(q.export_results(req))))
+        finally:
+            m.get_connection, m.decrypt_password = originals
+    _temp_prism_db(check)
+    assert statements[:2] == ["SET SESSION TRANSACTION READ ONLY", "SELECT region, total FROM s"]
+
+def test_tls_required_except_on_this_machine():
+    import utils.mysql_connector as m
+    for host in ['localhost', 'LOCALHOST', '127.0.0.1', '127.0.0.5', '::1']:
+        assert m.tls_options(host) == {}, host
+    for host in ['db.example.com', '10.0.0.5', '192.168.1.20', 'localhost.example.com']:
+        assert m.tls_options(host) == {'ssl': {'ca': None}}, host
+    os.environ['PRISM_MYSQL_SSL_CA'] = 'ca.pem'
+    try:
+        assert m.tls_options('db.example.com') == {'ssl': {'ca': 'ca.pem'}}
+    finally:
+        del os.environ['PRISM_MYSQL_SSL_CA']
+
+def test_remote_server_without_tls_never_receives_the_login():
+    """Against a real socket: a server that doesn't offer TLS gets refused, and
+    the client sends nothing back, so the username and password stay private."""
+    import socket, struct, threading
+    from pymysql.constants import CLIENT
+    import utils.mysql_connector as m
+    caps = CLIENT.PROTOCOL_41 | CLIENT.SECURE_CONNECTION | CLIENT.PLUGIN_AUTH      # no CLIENT.SSL
+    payload = (b'\x0a8.0.0\0' + struct.pack('<I', 1) + b'12345678\0' + struct.pack('<H', caps & 0xffff) +
+               b'\x21' + struct.pack('<H', 2) + struct.pack('<H', caps >> 16) + b'\x15' + b'\0' * 10 +
+               b'123456789012\0' + b'mysql_native_password\0')
+    received = []
+    server = socket.create_server(('127.0.0.1', 0))
+    def serve():
+        client, _ = server.accept()
+        client.sendall(struct.pack('<I', len(payload))[:3] + b'\0' + payload)
+        client.settimeout(5)
+        try:
+            received.append(client.recv(4096))
+        except OSError:
+            received.append(b'')
+        client.close()
+    thread = threading.Thread(target=serve)
+    thread.start()
+    original = m.is_loopback
+    m.is_loopback = lambda host: False                 # treat this test server as remote
+    try:
+        result = m.test_connection('127.0.0.1', server.getsockname()[1], 'db', 'someuser', 'hunter2')
+    finally:
+        m.is_loopback = original
+        thread.join()
+        server.close()
+    assert not result['success'] and "doesn't offer an encrypted connection" in result['message']
+    assert received == [b''], received
+
+def _guard_status(origin):
+    import asyncio
+    from utils.origins import OriginGuard
+    reached, sent = [], []
+    async def app(scope, receive, send):
+        reached.append(True)
+    async def send(message):
+        sent.append(message)
+    headers = [(b'origin', origin.encode())] if origin else []
+    scope = {'type': 'http', 'method': 'POST', 'path': '/api/ingest/file', 'headers': headers}
+    asyncio.run(OriginGuard(app, ['http://localhost:8000'])(scope, None, send))
+    return bool(reached), sent[0]['status'] if sent else None
+
+def test_origin_guard_refuses_other_sites():
+    assert _guard_status(None) == (True, None)                         # not from a browser page
+    assert _guard_status('http://localhost:8000') == (True, None)      # Prism's own UI
+    assert _guard_status('https://evil.example') == (False, 403)
+    assert _guard_status('http://localhost:8000.evil.example') == (False, 403)
+    assert _guard_status('null') == (False, 403)                       # sandboxed iframes
+
+def test_allowed_origins_extend_from_the_environment():
+    from utils.origins import allowed_hosts, allowed_origins
+    assert '*' not in allowed_origins()
+    assert allowed_hosts(allowed_origins()) == ['127.0.0.1', 'localhost']
+    os.environ['PRISM_ALLOWED_ORIGINS'] = 'https://prism.example.com/, http://10.0.0.5:9000'
+    try:
+        origins = allowed_origins()
+        assert 'https://prism.example.com' in origins and 'http://10.0.0.5:9000' in origins
+        assert allowed_hosts(origins) == ['10.0.0.5', '127.0.0.1', 'localhost', 'prism.example.com']
+    finally:
+        del os.environ['PRISM_ALLOWED_ORIGINS']
+
 if __name__ == '__main__':
     tests = [test_valid_select,test_block_drop,test_block_delete,test_block_update,
              test_block_pragma,test_reserved_word_col,test_table_name_sanitize,
@@ -390,7 +590,12 @@ if __name__ == '__main__':
              test_ambiguity_trigger_matches_the_eval_questions,test_relative_dates_count_back_from_the_data,
              test_unnamed_measure_answers_and_offers_other_readings,
              test_alternative_readings_skip_ids_labels_and_used_measures,
-             test_clarify_options_stand_alone,test_suggestions_fit_the_columns]
+             test_clarify_options_stand_alone,test_suggestions_fit_the_columns,
+             test_readonly_connection_refuses_writes,test_direct_sql_cannot_write_even_past_the_validator,
+             test_nl_query_runs_read_only_and_still_logs_history,test_local_export_runs_read_only,
+             test_mysql_export_is_read_only_and_reads_dict_rows,test_tls_required_except_on_this_machine,
+             test_remote_server_without_tls_never_receives_the_login,test_origin_guard_refuses_other_sites,
+             test_allowed_origins_extend_from_the_environment]
     passed = 0
     for t in tests:
         try:
@@ -398,3 +603,4 @@ if __name__ == '__main__':
         except Exception as e:
             print(f'  x {t.__name__}: {e}')
     print(f'\n{passed}/{len(tests)} passed')
+    sys.exit(0 if passed == len(tests) else 1)

@@ -21,5 +21,6 @@ pytesseract>=0.3.10
 opencv-python-headless>=4.9.0
 
 # MySQL database connections
-pymysql>=1.1.0
+# 1.2.0 is the first version checked to refuse a server without TLS before logging in
+pymysql>=1.2.0
 cryptography>=42.0.0

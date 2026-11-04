@@ -1,6 +1,7 @@
 import sqlite3
 import os
 import json
+import pathlib
 
 # SQLite for dataset storage (works out of box, no setup needed)
 # PostgreSQL connection string can be configured via .env for production
@@ -13,6 +14,14 @@ def get_connection():
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+def get_readonly_connection():
+    """For running generated or user-written SQL. SQLite itself refuses writes
+    here, so a query that slips past the validator still can't change data."""
+    uri = pathlib.Path(os.path.abspath(DB_PATH)).as_uri() + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True)
+    conn.row_factory = sqlite3.Row
     return conn
 
 def init_db():

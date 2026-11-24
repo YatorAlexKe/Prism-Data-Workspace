@@ -104,7 +104,3 @@ Three datasets included in `docs/sample_datasets/` to get started immediately:
 **Frontend:** React 18 · Vite · React Router · Plotly.js
 
 **LLM:** Ollama · OpenAI API · Anthropic API
-
----
-
-*MIT License*

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { loadPlotlyWithMaps } from '../plotly.js';
 
 export default function ResultMap({ result, locationInfo }) {
   const divRef = useRef(null);
@@ -8,19 +9,20 @@ export default function ResultMap({ result, locationInfo }) {
 
   useEffect(() => {
     const target = fullscreen ? fullscreenRef.current : divRef.current;
-    if (!target || !result?.rows?.length || !window.Plotly) return;
-    
-    try {
+    if (!target || !result?.rows?.length) return;
+
+    let stale = false;
+    loadPlotlyWithMaps().then(Plotly => {
+      if (stale) return;
       if (locationInfo?.type === 'coordinates') {
-        drawScatterMap(target, result, locationInfo, fullscreen);
+        drawScatterMap(Plotly, target, result, locationInfo, fullscreen);
       } else if (locationInfo?.type === 'country') {
-        drawChoroplethMap(target, result, locationInfo, fullscreen);
+        drawChoroplethMap(Plotly, target, result, locationInfo, fullscreen);
       } else if (locationInfo?.type === 'region') {
-        drawBubbleMap(target, result, locationInfo, fullscreen);
+        drawBubbleMap(Plotly, target, result, locationInfo, fullscreen);
       }
-    } catch(e) {
-      setError(e.message);
-    }
+    }).catch(e => setError(e.message));
+    return () => { stale = true; };
   }, [result, locationInfo, fullscreen]);
 
   if (!locationInfo?.type) return null;
@@ -109,7 +111,7 @@ function getNumericCol(result) {
   }) || cols[cols.length - 1];
 }
 
-function drawScatterMap(target, result, locationInfo, fullscreen = false) {
+function drawScatterMap(Plotly, target, result, locationInfo, fullscreen = false) {
   const h = fullscreen ? window.innerHeight - 80 : 420;
   const cols = result.columns.map(c => c.name || c);
   const latCol = cols.find(c => c.toLowerCase() === locationInfo.lat_col);
@@ -169,10 +171,10 @@ function drawScatterMap(target, result, locationInfo, fullscreen = false) {
     }
   };
 
-  window.Plotly.newPlot(target, [trace], layout, { responsive: true, displayModeBar: false });
+  Plotly.newPlot(target, [trace], layout, { responsive: true, displayModeBar: false });
 }
 
-function drawChoroplethMap(target, result, locationInfo, fullscreen = false) {
+function drawChoroplethMap(Plotly, target, result, locationInfo, fullscreen = false) {
   const h = fullscreen ? window.innerHeight - 80 : 420;
   const cols = result.columns.map(c => c.name || c);
   const locCol = cols.find(c => c.toLowerCase() === locationInfo.location_col) || cols[0];
@@ -223,10 +225,10 @@ function drawChoroplethMap(target, result, locationInfo, fullscreen = false) {
     }
   };
 
-  window.Plotly.newPlot(target, [trace], layout, { responsive: true, displayModeBar: false });
+  Plotly.newPlot(target, [trace], layout, { responsive: true, displayModeBar: false });
 }
 
-function drawBubbleMap(target, result, locationInfo, fullscreen = false) {
+function drawBubbleMap(Plotly, target, result, locationInfo, fullscreen = false) {
   const h = fullscreen ? window.innerHeight - 80 : 420;
   const cols = result.columns.map(c => c.name || c);
   const locCol = cols.find(c => c.toLowerCase() === locationInfo.location_col) || cols[0];
@@ -277,5 +279,5 @@ function drawBubbleMap(target, result, locationInfo, fullscreen = false) {
     }
   };
 
-  window.Plotly.newPlot(target, [trace], layout, { responsive: true, displayModeBar: false });
+  Plotly.newPlot(target, [trace], layout, { responsive: true, displayModeBar: false });
 }

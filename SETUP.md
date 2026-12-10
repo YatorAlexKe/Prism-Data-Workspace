@@ -1,6 +1,36 @@
 # Setup Guide
 
-## Prerequisites
+## Docker (quickest)
+
+Needs [Docker](https://docs.docker.com/get-docker/) with Compose, about 10 GB of free disk space, and about 6 GB of RAM for the default model.
+
+```bash
+docker compose up --build -d
+```
+
+Open **http://localhost:8000**. The first run also downloads the model (~4.7 GB); until it finishes, Prism says the model isn't installed. Follow the download with `docker compose logs -f ollama-pull`.
+
+| Task | Command |
+|------|---------|
+| Stop | `docker compose down` |
+| Use the lighter model | `PRISM_OLLAMA_MODEL=llama3.2 docker compose up -d` |
+| Install another model | `docker compose exec ollama ollama pull llama3.2` |
+| Update after pulling new code | `docker compose up --build -d` |
+
+- Imported data and the encryption key live in the `prism-data` Docker volume, and models live in `ollama-models`. `docker compose down` keeps both; `docker compose down -v` **deletes both**.
+- Data from a non-Docker install isn't copied over, so import it again or copy `database/` into the volume.
+- To reach a MySQL server on the host machine, use the host `host.docker.internal`. Inside Docker this counts as another machine, so the server must offer TLS.
+- Google Sheets reads its key from `credentials/service_account.json`.
+
+## What stays on your machine
+
+With Ollama as the provider, your questions and data stay on your machine, and the app needs no internet connection once the model is downloaded. Prism only goes online when you choose to: downloading a model, using OpenAI or Anthropic, importing from a URL or Google Sheets, or connecting to a remote database.
+
+---
+
+## Manual Setup
+
+### Prerequisites
 
 | Tool | Version | Download |
 |------|---------|----------|

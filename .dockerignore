@@ -1,0 +1,22 @@
+# Secrets and data never go into the image
+database
+credentials
+**/.env*
+**/*.db
+**/*.db-*
+**/*.key
+
+# Rebuilt inside the image, or not needed to run Prism
+.git
+.github
+.claude
+**/venv
+**/node_modules
+**/__pycache__
+frontend/dist
+docs
+evidence
+models
+projects
+tests
+*.md

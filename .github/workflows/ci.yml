@@ -62,3 +62,33 @@ jobs:
         run: |
           cd frontend
           npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build and start Prism
+        run: docker compose up --build --wait --wait-timeout 180 prism
+
+      - name: Check the running app
+        run: |
+          curl -fsS http://localhost:8000/health
+          curl -fsS http://localhost:8000/ | grep -q 'id="root"'
+          curl -fsS http://localhost:8000/api/llm/models | grep -q '"available":true'
+          curl -fsS -F file=@docs/sample_datasets/sales_data.csv http://localhost:8000/api/ingest/file
+          curl -fsS http://localhost:8000/api/datasets | grep -q sales_data
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example' http://localhost:8000/api/datasets)" = 403
+          docker compose exec -T prism python -c "import cv2, img2table, pytesseract; print(pytesseract.get_tesseract_version())"
+
+      - name: Check data survives a restart
+        run: |
+          docker compose restart prism
+          docker compose up --wait --wait-timeout 60 prism
+          curl -fsS http://localhost:8000/api/datasets | grep -q sales_data
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs

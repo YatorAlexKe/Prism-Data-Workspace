@@ -1,0 +1,58 @@
+services:
+  prism:
+    build: .
+    image: prism:local
+    ports:
+      # This machine only: Prism has no login yet, so don't expose it to the network.
+      - "127.0.0.1:8000:8000"
+    environment:
+      OLLAMA_URL: http://ollama:11434
+      PRISM_OLLAMA_MODEL: ${PRISM_OLLAMA_MODEL:-qwen2.5-coder:7b}
+      # Passed through only if set on the host.
+      OPENAI_API_KEY:
+      ANTHROPIC_API_KEY:
+      PRISM_ALLOWED_ORIGINS:
+      PRISM_MYSQL_SSL_CA:
+    volumes:
+      - prism-data:/app/database
+      - ./credentials:/app/credentials:ro
+    extra_hosts:
+      # Lets Prism reach a MySQL server running on the host machine.
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:0.40.3
+    # No ports published: only Prism can reach it.
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  # Downloads the default model once, then exits. Prism starts without waiting
+  # for it, and says the model isn't installed until the download finishes.
+  ollama-pull:
+    image: ollama/ollama:0.40.3
+    environment:
+      OLLAMA_HOST: ollama:11434
+    command: ["pull", "${PRISM_OLLAMA_MODEL:-qwen2.5-coder:7b}"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  prism-data:
+  ollama-models:

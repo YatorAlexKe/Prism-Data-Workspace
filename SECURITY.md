@@ -31,7 +31,7 @@ Queries on imported data also run on a read-only SQLite connection, so SQLite re
 
 Prism only accepts browser requests from its own UI (`localhost` or `127.0.0.1` on ports 8000 and 5173). To host it anywhere else, set `PRISM_ALLOWED_ORIGINS` to a comma-separated list of origins, such as `https://prism.example.com`.
 
-Prism has no user login yet, so this doesn't replace authentication. Don't expose it to a network you don't trust.
+Prism has no user login yet, so this doesn't replace authentication. Don't expose it to a network you don't trust. Docker Compose publishes Prism on `127.0.0.1` only and doesn't publish Ollama at all.
 
 ## Credential Protection
 

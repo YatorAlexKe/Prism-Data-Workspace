@@ -40,7 +40,9 @@ Prism converts your question to SQL, runs it, and returns results as a table, ch
 
 ## Quick Start
 
-**Prerequisites:** Python 3.10+, Node.js 18+, [Ollama](https://ollama.com/download)
+**With Docker:** run `docker compose up --build -d`, then open **http://localhost:8000**. See the [Setup Guide](SETUP.md).
+
+**Without Docker:** you need Python 3.10+, Node.js 18+ and [Ollama](https://ollama.com/download).
 
 ```bash
 # 1. Clone
@@ -87,11 +89,11 @@ Three datasets included in `docs/sample_datasets/` to get started immediately:
 
 | Guide | Description |
 |-------|-------------|
-| [Setup Guide](docs/SETUP.md) | Detailed installation and configuration |
+| [Setup Guide](SETUP.md) | Detailed installation and configuration |
 | [API Reference](docs/API.md) | All endpoints with request/response examples |
 | [Google Sheets](docs/GOOGLE_SHEETS.md) | Service account setup and usage |
 | [MySQL Connections](docs/MYSQL.md) | Connecting live databases securely |
-| [Troubleshooting](docs/TROUBLESHOOTING.md) | Common errors and fixes |
+| [Troubleshooting](TROUBLESHOOTING.md) | Common errors and fixes |
 | [Contributing](CONTRIBUTING.md) | Branching strategy and development workflow |
 | [Security](SECURITY.md) | Security model and credential handling |
 

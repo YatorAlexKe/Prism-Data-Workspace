@@ -18,8 +18,8 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    // three.js (~530 kB min, ~135 kB gzip) is its own lazy chunk, loaded
-    // only by the welcome scene; don't warn about it.
-    chunkSizeWarningLimit: 600,
+    // three.js (~530 kB) and Plotly (~3.6 MB) are their own lazy chunks, loaded
+    // only by the welcome scene and by charts; don't warn about them.
+    chunkSizeWarningLimit: 3800,
   },
 });

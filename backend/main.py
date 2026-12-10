@@ -38,12 +38,25 @@ assets_path = os.path.join(dist_path, "assets")
 if os.path.exists(assets_path):
     app.mount("/assets", StaticFiles(directory=assets_path), name="assets")
 
-@app.get("/")
-async def root():
+# index.html must never be reused from the browser cache without checking:
+# it names the hashed JS/CSS bundles, so a stale copy keeps loading the old
+# UI after a rebuild until the user refreshes. "no-cache" makes the browser
+# revalidate on every load (cheap: an ETag check returns 304 when unchanged).
+# The hashed files under /assets change name on every build, so they're safe
+# to cache.
+INDEX_HEADERS = {"Cache-Control": "no-cache"}
+
+
+def _index_response():
     index_path = os.path.join(dist_path, "index.html")
     if os.path.exists(index_path):
-        return FileResponse(index_path)
-    return {"message": "Prism API running — run `npm run build` in frontend/ to serve the UI"}
+        return FileResponse(index_path, headers=INDEX_HEADERS)
+    return None
+
+
+@app.get("/")
+async def root():
+    return _index_response() or {"message": "Prism API running — run `npm run build` in frontend/ to serve the UI"}
 
 @app.get("/health")
 async def health():
@@ -54,7 +67,4 @@ async def health():
 # AFTER the API routers so /api/* still hits the actual endpoints.
 @app.get("/{full_path:path}")
 async def spa_fallback(full_path: str):
-    index_path = os.path.join(dist_path, "index.html")
-    if os.path.exists(index_path):
-        return FileResponse(index_path)
-    return {"message": "Prism API running"}
+    return _index_response() or {"message": "Prism API running"}

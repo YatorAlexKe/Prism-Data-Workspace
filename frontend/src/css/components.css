@@ -182,6 +182,16 @@ textarea::placeholder {
   color: var(--red);
 }
 
+.fmt-excel {
+  background: rgba(96, 165, 250, 0.15);
+  color: var(--blue);
+}
+
+.fmt-google_sheets {
+  background: rgba(251, 191, 36, 0.15);
+  color: var(--yellow);
+}
+
 /* ── COLUMN TYPE CHIPS ── */
 .schema-col-type {
   font-family: var(--mono);

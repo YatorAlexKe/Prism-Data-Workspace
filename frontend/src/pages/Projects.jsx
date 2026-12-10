@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { API } from '../api.js';
 import { useApp } from '../AppContext.jsx';
 import NewProjectModal from '../components/NewProjectModal.jsx';
+import SavedQueryRow from '../components/SavedQueryRow.jsx';
+import { openSavedQuery, shortDate } from '../savedQueries.js';
 
-// Projects + saved queries page. Cards on top, saved-queries list below.
+const RECENT_COUNT = 6;
+
+// Projects overview: one clickable card per project (plus "Unfiled" for
+// saved queries in no project) and the most recently saved queries.
 export default function Projects() {
   const navigate = useNavigate();
-  const { setSelectedTables, setCurrentTable, setCurrentSQL } = useApp();
+  const app = useApp();
   const [projects, setProjects] = useState([]);
   const [queries, setQueries] = useState([]);
+  const [loaded, setLoaded] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
 
   const reload = useCallback(async () => {
@@ -18,70 +24,104 @@ export default function Projects() {
         fetch(`${API}/projects`),
         fetch(`${API}/queries/saved`),
       ]);
-      const pData = await pRes.json();
-      const qData = await qRes.json();
-      setProjects(pData.projects || []);
-      setQueries(qData.queries || []);
+      setProjects((await pRes.json()).projects || []);
+      setQueries((await qRes.json()).queries || []);
     } catch (e) { }
+    setLoaded(true);
   }, []);
 
   useEffect(() => { reload(); }, [reload]);
 
-  const loadSavedQuery = (sql, tableName) => {
-    setCurrentSQL(sql);
-    if (tableName) {
-      setSelectedTables([tableName]);
-      setCurrentTable(tableName);
-    }
-    navigate('/query');
-  };
+  const tableNames = new Set(app.allDatasets.map(d => d.table_name));
+  const unfiled = queries.filter(q => q.project_id == null);
 
-  const deleteQuery = async (id, e) => {
-    e.stopPropagation();
-    await fetch(`${API}/queries/${id}`, { method: 'DELETE' });
+  const moveQuery = async (id, projectId) => {
+    await fetch(`${API}/queries/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id: projectId }),
+    });
+    reload();
+  };
+  const deleteQuery = async (q) => {
+    if (!window.confirm(`Delete the saved query "${q.name}"?`)) return;
+    await fetch(`${API}/queries/${q.id}`, { method: 'DELETE' });
     reload();
   };
 
   return (
     <div className="page active">
       <div className="projects-page">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-          <div className="section-title" style={{ fontSize: 18, margin: 0 }}>Projects</div>
+        <div className="pj-head">
+          <div>
+            <div className="pj-title">Projects</div>
+            <div className="pj-sub">Group saved queries by what they're for. Open a project to see its queries.</div>
+          </div>
           <button className="btn btn-primary" onClick={() => setModalOpen(true)}>+ New Project</button>
         </div>
-        <div className="project-grid">
-          {projects.length === 0 ? (
-            <div style={{ color: 'var(--muted)', fontSize: 13 }}>No projects yet</div>
-          ) : projects.map(p => (
-            <div key={p.id} className="project-card">
-              <div className="project-color-bar" style={{ background: p.color }} />
-              <div className="project-name">{p.name}</div>
-              <div className="project-desc">{p.description || 'No description'}</div>
-              <div className="project-meta">
-                <span>{p.dataset_count} datasets</span>
-                <span>{p.query_count} queries</span>
-              </div>
-            </div>
-          ))}
-        </div>
 
-        <div className="section-title">All Saved Queries</div>
-        <div>
-          {queries.length === 0 ? (
-            <div style={{ color: 'var(--muted)', fontSize: 13 }}>No saved queries yet</div>
-          ) : queries.map(q => (
-            <div key={q.id} className="saved-query-item" onClick={() => loadSavedQuery(q.sql_query, q.table_name)}>
-              <div>
-                <div className="sq-name">{q.name}</div>
-                <div className="sq-meta">{q.table_name} · {q.result_row_count} rows</div>
-              </div>
-              <div style={{ fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 300 }}>
-                {q.sql_query}
-              </div>
-              <button className="btn btn-red btn-sm" onClick={(e) => deleteQuery(q.id, e)}>×</button>
+        {loaded && projects.length === 0 && unfiled.length === 0 ? (
+          <div className="pj-empty">
+            <div className="pj-empty-title">No projects yet</div>
+            <div>Create a project, then save queries into it from the Query page with <b>+ Save</b>.</div>
+            <button className="btn btn-primary" onClick={() => setModalOpen(true)}>Create a project</button>
+          </div>
+        ) : (
+          <div className="project-grid">
+            {projects.map(p => (
+              <Link key={p.id} to={`/projects/${p.id}`} state={{ crumb: p.name }} className="project-card">
+                <div className="project-color-bar" style={{ background: p.color }} />
+                <div className="project-name">{p.name}</div>
+                <div className="project-desc">{p.description || 'No description'}</div>
+                <div className="project-meta">
+                  <span><b>{p.query_count}</b> saved {p.query_count === 1 ? 'query' : 'queries'}</span>
+                  {p.dataset_count > 0 && <span><b>{p.dataset_count}</b> datasets</span>}
+                </div>
+                <div className="project-foot">
+                  <span>{p.last_saved_at ? `Last saved ${shortDate(p.last_saved_at)}` : 'Nothing saved yet'}</span>
+                  <span className="project-open">Open →</span>
+                </div>
+              </Link>
+            ))}
+            {unfiled.length > 0 && (
+              <Link to="/projects/unfiled" state={{ crumb: 'Unfiled' }} className="project-card project-card-unfiled">
+                <div className="project-color-bar" style={{ background: 'var(--border2)' }} />
+                <div className="project-name">Unfiled</div>
+                <div className="project-desc">Saved queries that aren't in a project yet</div>
+                <div className="project-meta">
+                  <span><b>{unfiled.length}</b> saved {unfiled.length === 1 ? 'query' : 'queries'}</span>
+                </div>
+                <div className="project-foot">
+                  <span>Move them into a project to keep things tidy</span>
+                  <span className="project-open">Open →</span>
+                </div>
+              </Link>
+            )}
+          </div>
+        )}
+
+        {queries.length > 0 && (
+          <>
+            <div className="pj-section-head">
+              <div className="section-title" style={{ margin: 0 }}>Recently saved</div>
+              <span className="pj-hint">Click a query to open and re-run it</span>
             </div>
-          ))}
-        </div>
+            <div className="sq-list">
+              {queries.slice(0, RECENT_COUNT).map(q => (
+                <SavedQueryRow
+                  key={q.id}
+                  q={q}
+                  projects={projects}
+                  showProject
+                  missingTable={app.allDatasets.length > 0 && !tableNames.has(q.table_name)}
+                  onOpen={() => openSavedQuery(navigate, app, q)}
+                  onMove={pid => moveQuery(q.id, pid)}
+                  onDelete={() => deleteQuery(q)}
+                />
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
       <NewProjectModal open={modalOpen} onClose={() => setModalOpen(false)} onCreated={reload} />

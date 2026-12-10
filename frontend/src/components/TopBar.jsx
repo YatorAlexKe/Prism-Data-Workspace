@@ -42,7 +42,8 @@ export default function TopBar() {
           <>
             <Link to={`/${pageKey}`} className="topbar-crumb">{title}</Link>
             <span aria-hidden="true">/</span>
-            <span className="topbar-title">{detail}</span>
+            {/* Pages linked by id (projects) pass a readable name in the link state. */}
+            <span className="topbar-title">{location.state?.crumb || detail}</span>
           </>
         ) : (
           <span className="topbar-title">{title}</span>

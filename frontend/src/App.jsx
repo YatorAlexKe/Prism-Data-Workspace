@@ -12,6 +12,7 @@ import Ingest from './pages/Ingest.jsx';
 import Query from './pages/Query.jsx';
 import Profile from './pages/Profile.jsx';
 import Projects from './pages/Projects.jsx';
+import ProjectDetail from './pages/ProjectDetail.jsx';
 import History from './pages/History.jsx';
 import Welcome from './pages/Welcome.jsx';
 import NotFound from './pages/NotFound.jsx';
@@ -44,6 +45,7 @@ export default function App() {
             <Route path="/profile" element={<Profile />} />
             <Route path="/profile/:tableName" element={<Profile />} />
             <Route path="/projects" element={<Projects />} />
+            <Route path="/projects/:projectId" element={<ProjectDetail />} />
             <Route path="/history" element={<History />} />
             <Route path="/connections" element={<Connections />} />
             <Route path="*" element={<NotFound />} />

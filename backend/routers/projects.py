@@ -22,24 +22,40 @@ class SaveQueryRequest(BaseModel):
     chart_type: Optional[str] = None
     chart_config: Optional[str] = None
 
+class MoveQueryRequest(BaseModel):
+    project_id: Optional[int] = None  # None = not in any project
+
+def _with_counts(conn, p) -> dict:
+    p_dict = dict(p)
+    p_dict['dataset_count'] = conn.execute(
+        "SELECT COUNT(*) as c FROM datasets WHERE project_id=?", (p['id'],)
+    ).fetchone()['c']
+    q = conn.execute(
+        "SELECT COUNT(*) as c, MAX(created_at) as last FROM saved_queries WHERE project_id=?", (p['id'],)
+    ).fetchone()
+    p_dict['query_count'] = q['c']
+    p_dict['last_saved_at'] = q['last']
+    return p_dict
+
 @router.get("/projects")
 async def list_projects():
     init_db()
     conn = get_connection()
     try:
         projects = conn.execute("SELECT * FROM projects ORDER BY created_at DESC").fetchall()
-        result = []
-        for p in projects:
-            p_dict = dict(p)
-            # Count datasets and queries in this project
-            p_dict['dataset_count'] = conn.execute(
-                "SELECT COUNT(*) as c FROM datasets WHERE project_id=?", (p['id'],)
-            ).fetchone()['c']
-            p_dict['query_count'] = conn.execute(
-                "SELECT COUNT(*) as c FROM saved_queries WHERE project_id=?", (p['id'],)
-            ).fetchone()['c']
-            result.append(p_dict)
-        return {"projects": result}
+        return {"projects": [_with_counts(conn, p) for p in projects]}
+    finally:
+        conn.close()
+
+@router.get("/projects/{project_id}")
+async def get_project(project_id: int):
+    init_db()
+    conn = get_connection()
+    try:
+        p = conn.execute("SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
+        if not p:
+            raise HTTPException(status_code=404, detail="Project not found.")
+        return _with_counts(conn, p)
     finally:
         conn.close()
 
@@ -63,10 +79,13 @@ async def delete_project(project_id: int):
     init_db()
     conn = get_connection()
     try:
+        # Saved queries and datasets outlive the project: they become unfiled
+        # rather than being deleted with it.
+        conn.execute("UPDATE saved_queries SET project_id=NULL WHERE project_id=?", (project_id,))
+        conn.execute("UPDATE datasets SET project_id=NULL WHERE project_id=?", (project_id,))
         conn.execute("DELETE FROM projects WHERE id=?", (project_id,))
-        conn.execute("DELETE FROM saved_queries WHERE project_id=?", (project_id,))
         conn.commit()
-        return {"message": "Project deleted."}
+        return {"message": "Project deleted. Its saved queries are kept as unfiled."}
     finally:
         conn.close()
 
@@ -105,6 +124,23 @@ async def list_saved_queries():
     try:
         queries = conn.execute("SELECT * FROM saved_queries ORDER BY created_at DESC").fetchall()
         return {"queries": [dict(q) for q in queries]}
+    finally:
+        conn.close()
+
+@router.patch("/queries/{query_id}")
+async def move_query(query_id: int, req: MoveQueryRequest):
+    """Move a saved query into a project, or out of all projects."""
+    init_db()
+    conn = get_connection()
+    try:
+        if req.project_id is not None and not conn.execute(
+                "SELECT 1 FROM projects WHERE id=?", (req.project_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Project not found.")
+        cur = conn.execute("UPDATE saved_queries SET project_id=? WHERE id=?", (req.project_id, query_id))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Saved query not found.")
+        conn.commit()
+        return dict(conn.execute("SELECT * FROM saved_queries WHERE id=?", (query_id,)).fetchone())
     finally:
         conn.close()
 

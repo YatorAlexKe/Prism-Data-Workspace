@@ -352,7 +352,6 @@ CLARIFY_RESPONSE_SCHEMA = {
         "status": {"type": "string", "enum": ["answer", "clarify"]},
         "interpretation": {"type": "string"},
         "sql": {"type": "string"},
-        "question": {"type": "string"},
         # Each option names the columns it would use, so options built on
         # columns that don't exist can be dropped before the user sees them.
         "options": {"type": "array", "items": {
@@ -366,7 +365,7 @@ CLARIFY_RESPONSE_SCHEMA = {
 
 _CLARIFY_RULE = """
 14. Ask instead of answering only when the question cannot be answered without choosing between readings that give different results: words like "best", "top", "performs", "doing well" or "biggest" with no measure named while the data has several plausible measures, or no measure at all ("How are we doing?"). Do not ask when the question names its measure, when one reading is clearly the natural one, or because of vague time words (rule 15 covers those).
-    To ask: "status": "clarify", "sql": "", "question": a short question to the user, "options": 2 to 4 readings, each {"question": a complete, specific rewrite of their question naming its measure (e.g. "Which region has the highest total revenue?"), "columns": the exact column names from DATABASE that reading uses}.
+    To ask: "status": "clarify", "sql": "", "options": 2 to 4 readings, each {"question": a complete, specific rewrite of their question naming its measure (e.g. "Which region has the highest total revenue?"), "columns": the exact column names from DATABASE that reading uses}.
     Every option must be answerable with the columns listed under DATABASE (never offer a measure the data doesn't have) and must keep the subject of the question (for "Compare the regions": "Compare the regions by total revenue", not just "Total revenue").
     Otherwise "status": "answer"."""
 
@@ -380,7 +379,7 @@ def build_system_prompt(dialect='sqlite', allow_clarify=False) -> str:
     interpretation = '"interpretation": "<one plain-English sentence saying how you read the question, including any assumption>"'
     if allow_clarify:
         reply = ('{"status": "answer" or "clarify", ' + interpretation + ', "sql": "<the query, or empty when asking>", '
-                 '"question": "<only when asking>", "options": [{"question": "<only when asking>", "columns": ["<column>"]}]}')
+                 '"options": [{"question": "<only when asking>", "columns": ["<column>"]}]}')
     else:
         reply = '{' + interpretation + ', "sql": "<the query>"}'
     return f"""You turn questions about data into one {d['name']} query.
@@ -401,7 +400,7 @@ Rules:
 13. If the question is vague, pick the most reasonable reading and say so in "interpretation".
 16. Do not add filters the question doesn't ask for (e.g. status = 'Completed'). If you think one would help, mention it in "interpretation" instead of applying it.{clarify}{_TIME_RULE}
 
-Reply with JSON only: {reply}"""
+Reply with compact JSON on one line, nothing else: {reply}"""
 
 
 def build_user_prompt(schema_text: str, question: str, previous=None) -> str:
@@ -585,6 +584,34 @@ def complete_options(question: str, options: list) -> list:
 
 
 # ── pipeline ────────────────────────────────────────────────────────────────
+def schema_for(tables, run, dialect='sqlite', provider='ollama', cache_key=None) -> str:
+    """The DATABASE section of the prompt for `tables`."""
+    include_values = share_values_with(provider)
+    return '\n\n'.join(
+        describe_table(run, t['table_name'], t['columns'], dialect, include_values, cache_key) for t in tables
+    )
+
+
+def warm_up(tables, run, dialect='sqlite', provider='ollama', model=None, cache_key=None) -> bool:
+    """Have a local model read the prompt for `tables` before any question.
+
+    Called when the user picks a table. Ollama keeps the work it did on a
+    prompt and reuses it for a later prompt that starts the same way, so the
+    real question only pays for its own few words: on a CPU-only laptop that
+    turns ~10 s of reading (plus loading the model, if it was unloaded) into
+    ~1 s. Builds exactly the prefix answer() will send (the clarify-enabled
+    system prompt and the schema), then asks for a single token. Local models
+    only: hosted APIs bill per call and need no warming.
+    """
+    if provider != 'ollama':
+        return False
+    schema_text = schema_for(tables, run, dialect, provider, cache_key)
+    call_llm(build_user_prompt(schema_text, ''), provider, None, model,
+             system=build_system_prompt(dialect, True), json_schema=CLARIFY_RESPONSE_SCHEMA,
+             options={"num_predict": 1})
+    return True
+
+
 def answer(question, tables, run, dialect='sqlite', provider='ollama', api_key=None, model=None,
            cache_key=None, max_rows=None, previous=None, allow_clarify=True):
     """Answer `question` over `tables` ([{"table_name", "columns"}]).
@@ -597,10 +624,7 @@ def answer(question, tables, run, dialect='sqlite', provider='ollama', api_key=N
     "sql"}) lets a follow-up build on the last answer.
     Raises NLQueryError when no working query is produced.
     """
-    include_values = share_values_with(provider)
-    schema_text = '\n\n'.join(
-        describe_table(run, t['table_name'], t['columns'], dialect, include_values, cache_key) for t in tables
-    )
+    schema_text = schema_for(tables, run, dialect, provider, cache_key)
     prompt = build_user_prompt(schema_text, question, previous)
     attempts = []
 

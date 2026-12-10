@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import { RUN_SAVED_KEY } from '../savedQueries.js';
 import { API } from '../api.js';
 import { useApp } from '../AppContext.jsx';
 import { useEditDataset } from '../components/EditDatasetContext.jsx';
 import { useDeleteDataset } from '../components/DeleteDatasetContext.jsx';
 import SaveQueryModal from '../components/SaveQueryModal.jsx';
 import ResultMap from '../components/ResultMap.jsx';
+import { loadPlotly } from '../plotly.js';
 
 // Query page: sidebar (table picker + schema) on the left, query input + tabbed
 // results on the right. Replaces the old frontend/js/pages/query.js — all
@@ -21,6 +23,12 @@ const QUERY_TEMPLATES = [
   'Group by the first text column and count',
   'Show rows where any value is above average',
 ];
+
+// Which table selection the result on screen belongs to. Kept outside the
+// component so it survives leaving and coming back to this page, like the
+// result itself (which lives in AppContext).
+let resultTablesKey = null;
+let resultIsPreview = false;
 
 export default function Query() {
   const { openEditDataset } = useEditDataset();
@@ -55,6 +63,13 @@ export default function Query() {
   // Last answered question on these tables; the next question can build on it.
   const [lastTurn, setLastTurn] = useState(null); // {question, sql, tables}
   const [suggestions, setSuggestions] = useState([]);
+  // Table whose plain preview is showing (no question asked yet), or null.
+  const [previewOf, setPreviewOf] = useState(null);
+  // The saved query being shown (opened from Projects), or null.
+  const [savedRun, setSavedRun] = useState(null);
+  // Bumped by every query so a slow preview can't overwrite a real answer.
+  const previewToken = useRef(0);
+  const firstPreviewRun = useRef(true);
   const inputRef = useRef(null);
 
   const tablesKey = selectedTables.join(',');
@@ -120,6 +135,111 @@ useEffect(() => {
     return () => { cancelled = true; };
   }, [currentTable]);
 
+  // Show the table itself as soon as one dataset is picked, so the user can
+  // see the data and ask straight away instead of asking "show the table".
+  useEffect(() => {
+    const first = firstPreviewRun.current;
+    firstPreviewRun.current = false;
+    // Coming back to this page with an answer for the same tables: keep it.
+    if (first && currentResult && resultTablesKey === tablesKey) {
+      if (resultIsPreview) setPreviewOf(currentTable);
+      return;
+    }
+    if (selectedTables.length !== 1 || !currentTable || sessionStorage.getItem('mysql_connection')) {
+      setPreviewOf(null);
+      return;
+    }
+    const token = ++previewToken.current;
+    fetch(`${API}/query/preview/${encodeURIComponent(currentTable)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (!d || token !== previewToken.current) return;
+        setCurrentResult(d.result);
+        setCurrentSQL(d.sql);
+        setChartSuggestion(d.chart_suggestion || null);
+        setLocationInfo(d.location_info || null);
+        setInterpretation('');
+        setAlternatives([]);
+        setClarification(null);
+        setError(null);
+        setResultTab('table');
+        setSavedRun(null);
+        setPreviewOf(currentTable);
+        resultTablesKey = tablesKey;
+        resultIsPreview = true;
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTable, tablesKey]);
+
+  // Let a local model start reading these tables now, while the user looks at
+  // the preview and types: the first question then skips most of the wait.
+  useEffect(() => {
+    if (selectedTables.length === 0 || sessionStorage.getItem('mysql_connection')) return;
+    const { provider, model } = getLLMConfig();
+    if (provider !== 'ollama') return;
+    fetch(`${API}/query/warm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ table_names: selectedTables, provider, model }),
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tablesKey, getLLMConfig]);
+
+  // Opened from Projects: re-run the saved SQL so the result is current.
+  // Declared after the preview effect so it wins over the table preview.
+  useEffect(() => {
+    const raw = sessionStorage.getItem(RUN_SAVED_KEY);
+    if (!raw) return;
+    sessionStorage.removeItem(RUN_SAVED_KEY);
+    let saved;
+    try { saved = JSON.parse(raw); } catch { return; }
+    const token = ++previewToken.current;
+    setPreviewOf(null);
+    setSavedRun(saved);
+    setQuestion(saved.question || '');
+    setLoading(true);
+    setError(null);
+    setCurrentResult(null);
+    setInterpretation('');
+    setAlternatives([]);
+    setClarification(null);
+    (async () => {
+      try {
+        const res = await fetch(`${API}/query/execute`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sql: saved.sql, table_name: saved.table_name }),
+        });
+        const data = await res.json();
+        if (token !== previewToken.current) return;
+        if (!res.ok) {
+          const missing = (data.detail || '').match(/no such table:\s*([^\s]+)/i);
+          throw new Error(!missing
+            ? (data.detail || 'Could not run the saved query')
+            : missing[1] === saved.table_name
+              ? `This saved query uses "${saved.table_name}", which is no longer imported. Import it again to re-run the query.`
+              : `This saved query reads "${missing[1]}", which isn't one of your imported datasets. ` +
+                'It was probably saved from a database connection, and saved queries can only re-run on imported datasets for now.');
+        }
+        setCurrentResult(data.result);
+        setCurrentSQL(data.sql);
+        setChartSuggestion(data.chart_suggestion || null);
+        setLocationInfo(null);
+        setResultTab('table');
+        resultTablesKey = saved.table_name;
+        resultIsPreview = false;
+        // Follow-up questions can build on the saved query.
+        setLastTurn({ question: saved.question || saved.name, sql: data.sql, tables: saved.table_name });
+        loadHistoryCount();
+      } catch (e) {
+        if (token === previewToken.current) { setError(e.message); setCurrentSQL(saved.sql); }
+      }
+      if (token === previewToken.current) setLoading(false);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Ctrl/Cmd+Enter to run.
   useEffect(() => {
     const input = inputRef.current;
@@ -162,6 +282,9 @@ useEffect(() => {
       allow_clarify: allowClarify,
       previous: followUp && !fresh ? { question: followUp.question, sql: followUp.sql } : null,
     };
+    previewToken.current++;
+    setPreviewOf(null);
+    setSavedRun(null);
     setLoading(true);
     setError(null);
     setJoinSuggestions(null);
@@ -204,6 +327,8 @@ useEffect(() => {
         return;
       }
       setLastTurn({ question: q, sql: data.sql, tables: tablesKey });
+      resultTablesKey = tablesKey;
+      resultIsPreview = false;
       setCurrentResult(data.result);
       setCurrentSQL(data.sql);
       setChartSuggestion(data.chart_suggestion || null);
@@ -227,6 +352,9 @@ useEffect(() => {
     setClarification(null);
     setAlternatives([]);
     setLastTurn(null);
+    previewToken.current++;
+    setPreviewOf(null);
+    setSavedRun(null);
   };
 
   // Ask a specific question right away (a clarification option or a suggestion).
@@ -407,6 +535,36 @@ useEffect(() => {
           </div>
 
           <div className="results-area">
+            {currentResult && previewOf && !loading && (
+              <div className="query-preview-banner">
+                <div className="query-preview-head">
+                  <span className="query-preview-label">Preview</span>
+                  <span>
+                    All of <b>{previewOf}</b>
+                    {currentResult.total_count != null && <> · {currentResult.total_count.toLocaleString()} rows</>}
+                    {' '}· ask a question above to dig in
+                  </span>
+                </div>
+                {suggestions.length > 0 && (
+                  <div className="query-preview-suggestions">
+                    <span className="query-preview-try">Try:</span>
+                    {/* The rows are already on screen, so "show the rows" adds nothing. */}
+                    {suggestions.filter(s => !/^show (the )?(first|all)\b/i.test(s)).map(s => (
+                      <button key={s} className="query-preview-chip" onClick={() => askNow(s)}>{s}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            {savedRun && !loading && (currentResult || error) && (
+              <div className="query-saved-banner">
+                <span className="query-saved-label">Saved query</span>
+                <span>
+                  <b>{savedRun.name}</b> on {savedRun.table_name}
+                  {currentResult && ' · re-run just now with the latest data'}
+                </span>
+              </div>
+            )}
             {currentResult && interpretation && !loading && (
               <div className="query-interpretation">
                 <span className="query-interpretation-label">Interpreted as</span>
@@ -582,7 +740,11 @@ function ResultChart({ result, suggestion }) {
   const divRef = useRef(null);
 
   useEffect(() => {
-    drawChart(divRef.current, result, chartType, xCol, yCol);
+    let stale = false;
+    loadPlotly().then(Plotly => {
+      if (!stale) drawChart(Plotly, divRef.current, result, chartType, xCol, yCol);
+    });
+    return () => { stale = true; };
   }, [result, chartType, xCol, yCol]);
 
   if (!result.rows.length) {
@@ -619,8 +781,8 @@ function ResultChart({ result, suggestion }) {
   );
 }
 
-function drawChart(target, result, type, xCol, yCol) {
-  if (!target || !result?.rows?.length || !window.Plotly) return;
+function drawChart(Plotly, target, result, type, xCol, yCol) {
+  if (!target || !result?.rows?.length) return;
   const xVals = result.rows.map(r => r[xCol]);
   const yVals = result.rows.map(r => parseFloat(r[yCol]) || 0);
 
@@ -647,7 +809,7 @@ function drawChart(target, result, type, xCol, yCol) {
   } else {
     trace = { type: 'bar', x: xVals, y: yVals, marker: { color: c, opacity: 0.85 } };
   }
-  window.Plotly.newPlot(target, [trace], layout, { responsive: true, displayModeBar: false });
+  Plotly.newPlot(target, [trace], layout, { responsive: true, displayModeBar: false });
 }
 
 function formatSQL(sql) {

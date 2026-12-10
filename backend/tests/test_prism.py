@@ -439,6 +439,62 @@ def test_nl_query_runs_read_only_and_still_logs_history():
         conn.close()
     _temp_prism_db(check)
 
+def test_preview_shows_registered_tables_without_logging_history():
+    import asyncio
+    from fastapi import HTTPException
+    import routers.query as q
+    def check(db):
+        conn = db.get_connection()
+        conn.execute("INSERT INTO datasets (name, table_name) VALUES ('s.csv', 's')")
+        conn.commit()
+        conn.close()
+        out = asyncio.run(q.preview_table('s'))
+        assert out['result']['rows'] == [{'region': 'North', 'total': 5.0}]
+        assert out['sql'] == 'SELECT * FROM "s"'
+        conn = db.get_connection()
+        assert conn.execute("SELECT COUNT(*) FROM query_history").fetchone()[0] == 0
+        conn.close()
+        # Only registered datasets: Prism's own tables and odd names are refused.
+        for name in ('query_history', 's"; DROP TABLE s; --'):
+            try:
+                asyncio.run(q.preview_table(name))
+                assert False, f"expected {name!r} to be refused"
+            except HTTPException as e:
+                assert e.status_code == 404
+    _temp_prism_db(check)
+
+def test_saved_queries_move_between_projects_and_survive_project_delete():
+    import asyncio
+    from fastapi import HTTPException
+    import routers.projects as pr
+    def check(db):
+        a = asyncio.run(pr.create_project(pr.ProjectCreate(name='A')))
+        b = asyncio.run(pr.create_project(pr.ProjectCreate(name='B')))
+        q = asyncio.run(pr.save_query(pr.SaveQueryRequest(
+            name='Totals', sql_query='SELECT * FROM s', table_name='s', project_id=a['id'])))
+        assert asyncio.run(pr.get_project(a['id']))['query_count'] == 1
+
+        moved = asyncio.run(pr.move_query(q['id'], pr.MoveQueryRequest(project_id=b['id'])))
+        assert moved['project_id'] == b['id']
+        assert asyncio.run(pr.get_project(a['id']))['query_count'] == 0
+        for bad in (pr.MoveQueryRequest(project_id=999),):
+            try:
+                asyncio.run(pr.move_query(q['id'], bad))
+                assert False, "expected an unknown project to be refused"
+            except HTTPException as e:
+                assert e.status_code == 404
+
+        # Deleting a project keeps its saved queries, unfiled.
+        asyncio.run(pr.delete_project(b['id']))
+        left = asyncio.run(pr.list_saved_queries())['queries']
+        assert [(x['name'], x['project_id']) for x in left] == [('Totals', None)]
+        try:
+            asyncio.run(pr.get_project(b['id']))
+            assert False, "expected the deleted project to be gone"
+        except HTTPException as e:
+            assert e.status_code == 404
+    _temp_prism_db(check)
+
 def test_local_export_runs_read_only():
     import asyncio
     from fastapi import HTTPException

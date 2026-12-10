@@ -57,7 +57,7 @@ ERROR MESSAGE:
 
 Return ONLY the fixed SQL query, no explanation, no markdown."""
 
-OLLAMA_URL = "http://localhost:11434"
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 
 # Local models Prism knows about. qwen2.5-coder:7b scored best on
 # backend/evals (98% vs 91% for llama3.2); llama3.2 needs about half the RAM.
@@ -87,13 +87,14 @@ def list_ollama_models() -> list:
     } for m in models]
 
 
-def _call_ollama(prompt: str, model: str = DEFAULT_OLLAMA_MODEL, system: str = None, json_schema: dict = None) -> str:
+def _call_ollama(prompt: str, model: str = DEFAULT_OLLAMA_MODEL, system: str = None, json_schema: dict = None,
+                 options: dict = None) -> str:
     messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
     body = {
         "model": model,
         "messages": messages,
         "stream": False,
-        "options": {"temperature": 0.1},
+        "options": {"temperature": 0.1, **(options or {})},
     }
     if json_schema:
         # Ollama constrains decoding to this schema (structured outputs).
@@ -154,14 +155,15 @@ def _call_anthropic(prompt: str, api_key: str, model: str = "claude-haiku-4-5-20
         return json.loads(resp.read())["content"][0]["text"].strip()
 
 def call_llm(prompt: str, provider: str = "ollama", api_key: str = None, model: str = None,
-             system: str = None, json_schema: dict = None) -> str:
+             system: str = None, json_schema: dict = None, options: dict = None) -> str:
     """Single entry point for every provider.
 
     `json_schema` is enforced by Ollama; hosted providers get the same JSON
-    instructions through the prompt and callers parse tolerantly.
+    instructions through the prompt and callers parse tolerantly. `options`
+    are extra Ollama sampling options (e.g. num_predict); others ignore them.
     """
     if provider == "ollama":
-        return _call_ollama(prompt, model or DEFAULT_OLLAMA_MODEL, system, json_schema)
+        return _call_ollama(prompt, model or DEFAULT_OLLAMA_MODEL, system, json_schema, options)
     elif provider == "openai":
         return _call_openai(prompt, api_key or os.getenv("OPENAI_API_KEY", ""), model or "gpt-4o-mini", system)
     elif provider == "anthropic":

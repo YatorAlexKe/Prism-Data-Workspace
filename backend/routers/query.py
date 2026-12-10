@@ -2,12 +2,12 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional
-import time, sys, os, io
+import time, sys, os, io, threading
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from utils.db import get_connection, get_readonly_connection, init_db
 from utils.sql_validator import validate_sql, extract_sql_from_response
 from utils.llm import build_schema_context, fix_sql
-from utils.nl2sql import answer, is_schema_question, sqlite_runner, suggest_questions, NLQueryError
+from utils.nl2sql import answer, is_schema_question, sqlite_runner, suggest_questions, warm_up, NLQueryError
 from utils.chart_advisor import heuristic_chart
 
 router = APIRouter()
@@ -316,6 +316,81 @@ async def get_suggestions(table_name: str):
         return {"table_name": table_name, "suggestions": suggest_questions(sqlite_runner(conn), table_name, cols)}
     finally:
         conn.close()
+
+@router.get("/query/preview/{table_name}")
+async def preview_table(table_name: str):
+    """The table's rows, shown as soon as a dataset is picked so nobody has to
+    ask "show the table" first. No model call, and not logged to history:
+    nobody asked a question."""
+    init_db()
+    ro = get_readonly_connection()
+    try:
+        # Only names registered as datasets reach the f-string SQL below.
+        if not ro.execute("SELECT 1 FROM datasets WHERE table_name=?", (table_name,)).fetchone():
+            raise HTTPException(status_code=404, detail="Table not found.")
+        sql = f'SELECT * FROM "{table_name}"'
+        result = execute_query(ro, sql)
+        if not result["columns"]:
+            # An empty table still has columns worth showing.
+            result["columns"] = get_table_schema(ro, table_name)
+        return {
+            "sql": sql,
+            "result": result,
+            "chart_suggestion": heuristic_chart(result['columns'], result['row_count']),
+            "location_info": detect_location_type(result['columns']),
+        }
+    finally:
+        ro.close()
+
+class WarmRequest(BaseModel):
+    table_names: list[str]
+    provider: Optional[str] = "ollama"
+    model: Optional[str] = None
+
+_warming = set()               # (model, tables) being read right now
+_warming_lock = threading.Lock()
+
+def _warm_in_background(tables: list, model):
+    key = (model, tuple(t['table_name'] for t in tables))
+    with _warming_lock:
+        if key in _warming:
+            return
+        _warming.add(key)
+    try:
+        ro = get_readonly_connection()
+        try:
+            warm_up(tables, sqlite_runner(ro), 'sqlite', 'ollama', model, cache_key='sqlite')
+        finally:
+            ro.close()
+    except Exception:
+        pass  # warming is only a speed-up; the real question reports any problem
+    finally:
+        with _warming_lock:
+            _warming.discard(key)
+
+@router.post("/query/warm")
+async def warm_tables(req: WarmRequest):
+    """Start the local model reading the prompt for these tables, so the first
+    question about them answers faster. Returns at once; the work runs in the
+    background and a question asked meanwhile simply waits its turn."""
+    if (req.provider or "ollama") != "ollama":
+        return {"warming": False}
+    init_db()
+    ro = get_readonly_connection()
+    try:
+        tables = []
+        for name in req.table_names:
+            # Only registered datasets reach the PRAGMA in get_table_schema.
+            if ro.execute("SELECT 1 FROM datasets WHERE table_name=?", (name,)).fetchone():
+                cols = get_table_schema(ro, name)
+                if cols:
+                    tables.append({"table_name": name, "columns": cols})
+    finally:
+        ro.close()
+    if not tables:
+        return {"warming": False}
+    threading.Thread(target=_warm_in_background, args=(tables, req.model), daemon=True).start()
+    return {"warming": True}
 
 @router.get("/query/failures")
 async def get_failures():

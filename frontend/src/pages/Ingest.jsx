@@ -50,7 +50,12 @@ export default function Ingest() {
   return (
     <div className="page active">
       <div className="ingest-page">
-        <div className="section-title" style={{ fontSize: 18, marginBottom: 16 }}>Import Data</div>
+        <div className="page-head">
+          <div>
+            <h1 className="page-title">Import Data</h1>
+            <div className="page-sub">Bring in a file, a link or a photo of a table. Everything stays on this machine.</div>
+          </div>
+        </div>
 
         <div className="ingest-tabs">
           <button className={`itab${tab === 'file' ? ' active' : ''}`} onClick={() => setTab('file')}>File Upload</button>

@@ -129,10 +129,8 @@ export default function Connections() {
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
           <div>
-            <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>Database Connections</div>
-            <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--mono)' }}>
-              Connect to live MySQL databases and query them directly
-            </div>
+            <h1 className="page-title">Database Connections</h1>
+            <div className="page-sub">Connect to live MySQL databases and query them directly</div>
           </div>
           <button className="btn btn-primary" onClick={() => { setTab('add'); setError(null); setSuccess(null); }}>
             + Add Connection

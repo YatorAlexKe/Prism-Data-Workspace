@@ -38,8 +38,11 @@ export default function History() {
   return (
     <div className="page active">
       <div className="history-page">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-          <div className="section-title" style={{ fontSize: 18, margin: 0 }}>Query History</div>
+        <div className="page-head">
+          <div>
+            <h1 className="page-title">Query History</h1>
+            <div className="page-sub">Every question you've asked. Click one to ask it again.</div>
+          </div>
           <button className="btn btn-red btn-sm" onClick={clearAll}>Clear All</button>
         </div>
         <div>

@@ -54,8 +54,8 @@ export default function Projects() {
       <div className="projects-page">
         <div className="pj-head">
           <div>
-            <div className="pj-title">Projects</div>
-            <div className="pj-sub">Group saved queries by what they're for. Open a project to see its queries.</div>
+            <h1 className="page-title">Projects</h1>
+            <div className="page-sub">Group saved queries by what they're for. Open a project to see its queries.</div>
           </div>
           <button className="btn btn-primary" onClick={() => setModalOpen(true)}>+ New Project</button>
         </div>

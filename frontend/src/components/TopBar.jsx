@@ -51,7 +51,12 @@ export default function TopBar() {
       </nav>
       <div className="spacer"></div>
       <div className="llm-config">
-        <span style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--mono)' }}>LLM:</span>
+        {/* Live status: green when the chosen local model can answer, amber while checking, red when Ollama isn't reachable. */}
+        <span
+          className={`llm-dot ${llmProvider !== 'ollama' ? 'ok' : ollama === null ? 'wait' : ollama.available ? 'ok' : 'bad'}`}
+          title={llmProvider !== 'ollama' ? 'Hosted model' : ollama === null ? 'Checking Ollama…' : ollama.available ? 'Ollama is running' : (ollama.error || 'Ollama is not running')}
+        />
+        <span className="llm-label">Model</span>
         <select
           title="llm-selection"
           value={llmProvider}

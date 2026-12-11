@@ -1,4 +1,5 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom';
+import Icon from './Icon.jsx';
 import { useApp } from '../AppContext.jsx';
 
 // Sidebar navigation + datasets list. Same DOM/class structure as the vanilla
@@ -22,31 +23,32 @@ export default function Sidebar() {
     <div className="sidebar">
       <Link to="/" className="sidebar-logo" title="Back to the welcome screen">
         <div className="logo-mark">P</div>
-        <div className="logo-text">Pri<span>sm</span></div>
+        <div className="logo-words">
+          <div className="logo-text">Prism</div>
+          <div className="logo-sub">Data workspace</div>
+        </div>
       </Link>
 
       <nav className="sidebar-nav">
         <div className="nav-section-label">Workspace</div>
-        <NavItem to="/dashboard" icon="◈" label="Dashboard" />
-        <NavItem to="/ingest" icon="⬆" label="Import Data" />
-        <NavItem to="/query" icon="⚡" label="Query" />
-        <NavItem to="/profile" icon="◉" label="Profile" />
+        <NavItem to="/dashboard" icon="dashboard" label="Dashboard" />
+        <NavItem to="/ingest" icon="upload" label="Import Data" />
+        <NavItem to="/query" icon="query" label="Query" />
+        <NavItem to="/profile" icon="profile" label="Profile" />
 
         <div className="nav-section-label">Organize</div>
-        <NavItem to="/projects" icon="▣" label="Projects" />
-        <NavItem to="/connections" icon="🔌" label="Connections" />
-        <NavItem to="/history" icon="◷" label="History" badge={historyCount} />
+        <NavItem to="/projects" icon="projects" label="Projects" />
+        <NavItem to="/connections" icon="connections" label="Connections" />
+        <NavItem to="/history" icon="history" label="History" badge={historyCount} />
       </nav>
 
       <div className="sidebar-datasets">
-        <div style={{ padding: '8px 16px 4px', fontSize: 10, textTransform: 'uppercase', letterSpacing: 1.5, color: 'var(--muted)', fontFamily: 'var(--mono)' }}>
-          Datasets
+        <div className="nav-section-label nav-section-label-ds">
+          <Icon name="database" size={13} /> Datasets <span className="nav-section-count">{allDatasets.length}</span>
         </div>
         <div id="sidebar-datasets-list">
           {allDatasets.length === 0 ? (
-            <div style={{ padding: '8px 16px', fontSize: 11, color: 'var(--border2)', fontFamily: 'var(--mono)' }}>
-              No datasets yet
-            </div>
+            <div className="dataset-empty">No datasets yet</div>
           ) : (
             allDatasets.map(d => (
               <div
@@ -56,7 +58,7 @@ export default function Sidebar() {
               >
                 <div className="dataset-dot"></div>
                 <span className="dataset-name">{d.table_name}</span>
-                <span className="dataset-rows">{d.row_count}</span>
+                <span className="dataset-rows">{(d.row_count ?? 0).toLocaleString()}</span>
               </div>
             ))
           )}
@@ -72,7 +74,8 @@ function NavItem({ to, icon, label, badge }) {
       to={to}
       className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
     >
-      <span className="nav-icon">{icon}</span> {label}
+      <Icon name={icon} size={17} className="nav-icon" />
+      <span className="nav-label">{label}</span>
       {badge !== undefined && <span className="nav-badge">{badge}</span>}
     </NavLink>
   );

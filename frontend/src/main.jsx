@@ -16,6 +16,8 @@ import './css/pages/profile.css';
 import './css/pages/projects.css';
 import './css/pages/history.css';
 import './css/pages/welcome.css';
+// The theme layer refines everything above it, so it loads last.
+import './css/theme.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

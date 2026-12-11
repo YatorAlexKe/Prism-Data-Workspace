@@ -6,7 +6,8 @@ import { useEditDataset } from '../components/EditDatasetContext.jsx';
 import { useDeleteDataset } from '../components/DeleteDatasetContext.jsx';
 import SaveQueryModal from '../components/SaveQueryModal.jsx';
 import ResultMap from '../components/ResultMap.jsx';
-import { loadPlotly } from '../plotly.js';
+import ResultTable from '../components/ResultTable.jsx';
+import ResultChart from '../components/ResultChart.jsx';
 
 // Query page: sidebar (table picker + schema) on the left, query input + tabbed
 // results on the right. Replaces the old frontend/js/pages/query.js — all
@@ -634,10 +635,10 @@ useEffect(() => {
                   )}
                 </div>
               )}
-              {!loading && currentResult && resultTab === 'table' && <ResultTable result={currentResult} />}
-              {!loading && currentResult && resultTab === 'chart' && <ResultChart result={currentResult} suggestion={chartSuggestion} />}
+              {!loading && currentResult && resultTab === 'table' && <ResultTable key={currentSQL} result={currentResult} />}
+              {!loading && currentResult && resultTab === 'chart' && <ResultChart key={currentSQL} result={currentResult} suggestion={chartSuggestion} title={currentTable} />}
               {!loading && currentResult && resultTab === 'sql' && <ResultSQL sql={currentSQL} />}
-              {!loading && currentResult && resultTab === 'map' && <ResultMap result={currentResult} locationInfo={locationInfo} />}
+              {!loading && currentResult && resultTab === 'map' && <ResultMap key={currentSQL} result={currentResult} />}
             </div>
           </div>
         </div>
@@ -668,50 +669,6 @@ function TemplateRow({ t, onPick }) {
   );
 }
 
-function ResultTable({ result }) {
-  if (!result) return null;
-  const cols = result.columns.map(c => c.name || c);
-  if (!result.rows.length) {
-    return (
-      <>
-        <div className="result-meta">
-          <span>Returned <span className="count">{result.row_count}</span> rows</span>
-          <span>{result.columns.length} columns</span>
-        </div>
-        <div className="empty-state"><div className="empty-icon">∅</div><div className="empty-text">No rows returned</div></div>
-      </>
-    );
-  }
-  return (
-    <>
-      <div className="result-meta">
-        {result.truncated ? (
-          <span>
-            Showing first <span className="count">{result.row_count.toLocaleString()}</span>
-            {result.total_count != null && <> of <span className="count">{result.total_count.toLocaleString()}</span></>} rows
-            {' '}— use ↓ CSV or ↓ Excel to download them all
-          </span>
-        ) : (
-          <span>Returned <span className="count">{result.row_count}</span> rows</span>
-        )}
-        <span>{result.columns.length} columns</span>
-      </div>
-      <div className="table-container">
-        <table>
-          <thead><tr>{cols.map(c => <th key={c}>{c}</th>)}</tr></thead>
-          <tbody>
-            {result.rows.map((row, ri) => (
-              <tr key={ri}>
-                {cols.map(c => <td key={c} title={row[c]}>{row[c]}</td>)}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </>
-  );
-}
-
 function ResultSQL({ sql }) {
   const formatted = formatSQL(sql);
   const html = highlightSQL(formatted);
@@ -729,87 +686,6 @@ function ResultSQL({ sql }) {
       <div className="sql-code" dangerouslySetInnerHTML={{ __html: html }} />
     </div>
   );
-}
-
-function ResultChart({ result, suggestion }) {
-  const cols = result.columns.map(c => c.name || c);
-  const sug = suggestion || { chart_type: 'bar', x_column: cols[0], y_column: cols[cols.length - 1] };
-  const [chartType, setChartType] = useState(sug.chart_type);
-  const [xCol, setXCol] = useState(sug.x_column);
-  const [yCol, setYCol] = useState(sug.y_column);
-  const divRef = useRef(null);
-
-  useEffect(() => {
-    let stale = false;
-    loadPlotly().then(Plotly => {
-      if (!stale) drawChart(Plotly, divRef.current, result, chartType, xCol, yCol);
-    });
-    return () => { stale = true; };
-  }, [result, chartType, xCol, yCol]);
-
-  if (!result.rows.length) {
-    return (
-      <div className="empty-state">
-        <div className="empty-icon">📊</div>
-        <div className="empty-text">No data to chart</div>
-      </div>
-    );
-  }
-  return (
-    <>
-      <div className="chart-controls">
-        <span className="ctrl-label">Type:</span>
-        <select value={chartType} onChange={e => setChartType(e.target.value)}>
-          {['bar', 'line', 'scatter', 'pie', 'histogram'].map(t => <option key={t} value={t}>{t}</option>)}
-        </select>
-        <span className="ctrl-label">X:</span>
-        <select value={xCol} onChange={e => setXCol(e.target.value)}>
-          {cols.map(c => <option key={c} value={c}>{c}</option>)}
-        </select>
-        <span className="ctrl-label">Y:</span>
-        <select value={yCol} onChange={e => setYCol(e.target.value)}>
-          {cols.map(c => <option key={c} value={c}>{c}</option>)}
-        </select>
-        {sug.reason && (
-          <span style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--mono)', marginLeft: 'auto' }}>
-            💡 {sug.reason}
-          </span>
-        )}
-      </div>
-      <div ref={divRef}></div>
-    </>
-  );
-}
-
-function drawChart(Plotly, target, result, type, xCol, yCol) {
-  if (!target || !result?.rows?.length) return;
-  const xVals = result.rows.map(r => r[xCol]);
-  const yVals = result.rows.map(r => parseFloat(r[yCol]) || 0);
-
-  const layout = {
-    paper_bgcolor: '#141720', plot_bgcolor: '#141720',
-    font: { color: '#e2e8f0', family: 'IBM Plex Mono, monospace', size: 11 },
-    margin: { t: 20, r: 20, b: 60, l: 60 },
-    xaxis: { gridcolor: '#2a2e42', color: '#64748b', tickfont: { size: 10 } },
-    yaxis: { gridcolor: '#2a2e42', color: '#64748b' },
-    showlegend: false, height: 360,
-  };
-
-  let trace;
-  const c = '#4ade80';
-  if (type === 'pie') {
-    trace = { type: 'pie', labels: xVals, values: yVals, marker: { colors: ['#4ade80', '#60a5fa', '#a78bfa', '#fb923c', '#f87171', '#fbbf24'] }, textfont: { color: '#e2e8f0', size: 11 } };
-    layout.margin = { t: 20, r: 20, b: 20, l: 20 };
-  } else if (type === 'histogram') {
-    trace = { type: 'histogram', x: xVals, marker: { color: c, opacity: 0.8 } };
-  } else if (type === 'scatter') {
-    trace = { type: 'scatter', x: xVals, y: yVals, mode: 'markers', marker: { color: c, size: 7, opacity: 0.8 } };
-  } else if (type === 'line') {
-    trace = { type: 'scatter', x: xVals, y: yVals, mode: 'lines+markers', line: { color: c, width: 2 }, marker: { color: c, size: 5 } };
-  } else {
-    trace = { type: 'bar', x: xVals, y: yVals, marker: { color: c, opacity: 0.85 } };
-  }
-  Plotly.newPlot(target, [trace], layout, { responsive: true, displayModeBar: false });
 }
 
 function formatSQL(sql) {

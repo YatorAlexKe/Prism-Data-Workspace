@@ -599,3 +599,91 @@ tr:last-child td {
 tr:hover td {
   background: rgba(255, 255, 255, 0.02);
 }
+
+/* ── RESULT TABLE ── */
+.rt {
+  font-family: var(--sans);
+  font-size: 13px;
+}
+
+.rt th {
+  padding: 0;
+  font-family: var(--sans);
+  text-transform: none;
+  letter-spacing: 0;
+  background: var(--surface2);
+}
+
+.rt-th {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 10px 14px;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rt-th:hover {
+  color: var(--text);
+}
+
+.rt th.rt-num .rt-th {
+  justify-content: flex-end;
+}
+
+.rt th.rt-sorted .rt-th {
+  color: var(--text);
+}
+
+.rt-arrow {
+  font-size: 10px;
+  opacity: 0.35;
+}
+
+.rt th.rt-sorted .rt-arrow {
+  opacity: 1;
+  color: var(--green);
+}
+
+.rt td {
+  padding: 9px 14px;
+}
+
+/* Numbers line up digit for digit. */
+.rt td.rt-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.rt tbody tr:nth-child(even) td {
+  background: rgba(255, 255, 255, 0.018);
+}
+
+.rt tbody tr:hover td {
+  background: rgba(96, 165, 250, 0.06);
+}
+
+.rt-empty {
+  color: var(--muted);
+  opacity: 0.6;
+}
+
+.rt-clear-sort {
+  background: none;
+  border: none;
+  color: var(--blue);
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0;
+}

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { RUN_SAVED_KEY } from '../savedQueries.js';
+import { RUN_SAVED_KEY, ASK_NOW_KEY } from '../savedQueries.js';
 import { API } from '../api.js';
 import { useApp } from '../AppContext.jsx';
 import { useEditDataset } from '../components/EditDatasetContext.jsx';
 import { useDeleteDataset } from '../components/DeleteDatasetContext.jsx';
 import SaveQueryModal from '../components/SaveQueryModal.jsx';
 import ResultMap from '../components/ResultMap.jsx';
+import PrismLoader, { FINISH_MS } from '../components/PrismLoader.jsx';
 import ResultTable from '../components/ResultTable.jsx';
 import ResultChart from '../components/ResultChart.jsx';
 
@@ -68,6 +69,10 @@ export default function Query() {
   const [previewOf, setPreviewOf] = useState(null);
   // The saved query being shown (opened from Projects), or null.
   const [savedRun, setSavedRun] = useState(null);
+  // After an answer arrives the loader shows its finished frame (the prism
+  // settles and the light splits) for a moment before the result appears.
+  const [finishing, setFinishing] = useState(false);
+  const wasLoading = useRef(false);
   // Bumped by every query so a slow preview can't overwrite a real answer.
   const previewToken = useRef(0);
   const firstPreviewRun = useRef(true);
@@ -238,6 +243,32 @@ useEffect(() => {
       }
       if (token === previewToken.current) setLoading(false);
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const finishedWithAnswer = wasLoading.current && !loading && currentResult && !error && !clarification;
+    wasLoading.current = loading;
+    if (!finishedWithAnswer) return;
+    setFinishing(true);
+    const id = setTimeout(() => setFinishing(false), FINISH_MS);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
+  // The render where loading has just ended (before the effect above sets
+  // `finishing`) must still count as busy, or the loader unmounts for a frame
+  // and comes back fresh: its timer at 0s and the prism's turn lost.
+  const justAnswered = wasLoading.current && !loading && currentResult && !error && !clarification;
+  const busy = loading || finishing || justAnswered;
+
+  // Asked from the Dashboard's "Ask anything" box: run it on arrival.
+  // (Declared after the preview effect, and runQuery cancels any preview.)
+  useEffect(() => {
+    const q = sessionStorage.getItem(ASK_NOW_KEY);
+    if (!q) return;
+    sessionStorage.removeItem(ASK_NOW_KEY);
+    setQuestion(q);
+    runQuery(q);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -536,7 +567,7 @@ useEffect(() => {
           </div>
 
           <div className="results-area">
-            {currentResult && previewOf && !loading && (
+            {currentResult && previewOf && !busy && (
               <div className="query-preview-banner">
                 <div className="query-preview-head">
                   <span className="query-preview-label">Preview</span>
@@ -557,7 +588,7 @@ useEffect(() => {
                 )}
               </div>
             )}
-            {savedRun && !loading && (currentResult || error) && (
+            {savedRun && !busy && (currentResult || error) && (
               <div className="query-saved-banner">
                 <span className="query-saved-label">Saved query</span>
                 <span>
@@ -566,7 +597,7 @@ useEffect(() => {
                 </span>
               </div>
             )}
-            {currentResult && interpretation && !loading && (
+            {currentResult && interpretation && !busy && (
               <div className="query-interpretation">
                 <span className="query-interpretation-label">Interpreted as</span>
                 <div className="query-interpretation-body">
@@ -584,7 +615,7 @@ useEffect(() => {
                 </div>
               </div>
             )}
-            {currentResult && (
+            {currentResult && !busy && (
               <div className="results-tabs">
                 <button className={`rtab${resultTab === 'table' ? ' active' : ''}`} onClick={() => setResultTab('table')}>Table</button>
                 <button className={`rtab${resultTab === 'chart' ? ' active' : ''}`} onClick={() => setResultTab('chart')}>Chart</button>
@@ -599,13 +630,8 @@ useEffect(() => {
               </div>
             )}
             <div className="results-content">
-              {loading && (
-                <div className="empty-state">
-                  <div className="empty-icon" style={{ animation: 'spin 1s linear infinite' }}>⟳</div>
-                  <div className="empty-text">Generating SQL...</div>
-                </div>
-              )}
-              {!loading && clarification && (
+              {busy && <PrismLoader mode={savedRun ? 'saved' : 'ask'} table={selectedTables.join(', ')} done={!loading} />}
+              {!busy && clarification && (
                 <div className="clarify-card">
                   <div className="clarify-q">{clarification.question}</div>
                   <div className="clarify-sub">“{clarification.original}” could mean different things. Pick one:</div>
@@ -619,7 +645,7 @@ useEffect(() => {
                   </button>
                 </div>
               )}
-              {!loading && !currentResult && !clarification && (
+              {!busy && !currentResult && !clarification && (
                 <div className="empty-state">
                   <div className="empty-icon">⚡</div>
                   <div className="empty-text">
@@ -635,10 +661,10 @@ useEffect(() => {
                   )}
                 </div>
               )}
-              {!loading && currentResult && resultTab === 'table' && <ResultTable key={currentSQL} result={currentResult} />}
-              {!loading && currentResult && resultTab === 'chart' && <ResultChart key={currentSQL} result={currentResult} suggestion={chartSuggestion} title={currentTable} />}
-              {!loading && currentResult && resultTab === 'sql' && <ResultSQL sql={currentSQL} />}
-              {!loading && currentResult && resultTab === 'map' && <ResultMap key={currentSQL} result={currentResult} />}
+              {!busy && currentResult && resultTab === 'table' && <ResultTable key={currentSQL} result={currentResult} />}
+              {!busy && currentResult && resultTab === 'chart' && <ResultChart key={currentSQL} result={currentResult} suggestion={chartSuggestion} title={currentTable} />}
+              {!busy && currentResult && resultTab === 'sql' && <ResultSQL sql={currentSQL} />}
+              {!busy && currentResult && resultTab === 'map' && <ResultMap key={currentSQL} result={currentResult} />}
             </div>
           </div>
         </div>

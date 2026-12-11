@@ -940,3 +940,147 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ── PRISM LOADER ── light searches for its way in, then splits ── */
+.prism-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  /* Fill the results area so the loader sits in its middle, not at the top. */
+  height: 100%;
+  min-height: 230px;
+  padding: 20px 20px 48px;
+}
+
+.pl-svg {
+  width: min(300px, 70%);
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 0 18px rgba(96, 165, 250, 0.12));
+}
+
+/* While working: a steady beam, a soft glint where it strikes. The prism's
+   turning and the colour flickers are driven from the component. */
+.pl-inner {
+  opacity: 0;
+  transition: opacity 0.25s ease-out;
+}
+
+.pl-glint {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pl-glint-idle 1.6s ease-in-out infinite;
+}
+
+.pl-glint-out {
+  opacity: 0;
+  animation: none;
+}
+
+@keyframes pl-glint-idle {
+  0%, 100% { opacity: 0.35; transform: scale(0.75); }
+  50%      { opacity: 0.8; transform: scale(1.05); }
+}
+
+/* Settled: the light crosses the glass and splits into the full spectrum. */
+.pl-settled .pl-inner {
+  opacity: 0.9;
+}
+
+.pl-settled .pl-fan {
+  opacity: 1 !important;
+}
+
+.pl-settled .pl-band {
+  transform-origin: 214px 96px;
+  animation: pl-split 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes pl-split {
+  from { opacity: 0; transform: scaleX(0.1); }
+  to   { opacity: 0.95; transform: scaleX(1); }
+}
+
+.pl-settled .pl-glint {
+  animation: pl-flash 0.6s ease-out both;
+}
+
+.pl-settled .pl-glint-out {
+  animation-delay: 0.08s;
+}
+
+@keyframes pl-flash {
+  0%   { opacity: 0.4; transform: scale(0.7); }
+  35%  { opacity: 1; transform: scale(1.5); }
+  100% { opacity: 0.7; transform: scale(1); }
+}
+
+.pl-settled .pl-prism {
+  filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.3));
+  transition: filter 0.4s;
+}
+
+.pl-check {
+  color: #4ade80;
+  font-weight: 700;
+  animation: pl-fade 0.35s ease-out;
+}
+
+.pl-text {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+  min-height: 20px;
+  text-align: center;
+}
+
+.pl-label {
+  animation: pl-fade 0.45s ease-out;
+}
+
+@keyframes pl-fade {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: none; }
+}
+
+.pl-time {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pl-steps {
+  display: flex;
+  gap: 6px;
+}
+
+.pl-steps i {
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--surface3);
+  transition: background 0.4s;
+}
+
+.pl-steps i.done {
+  background: rgba(74, 222, 128, 0.55);
+}
+
+.pl-steps i.now {
+  background: linear-gradient(90deg, #4ade80, #2dd4bf, #60a5fa, #4ade80);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+/* Reduced motion: no turning or pulsing (the component skips the turning). */
+@media (prefers-reduced-motion: reduce) {
+  .pl-glint, .pl-label, .pl-steps i.now, .pl-settled .pl-band, .pl-settled .pl-glint {
+    animation: none !important;
+  }
+  .pl-settled .pl-band { opacity: 0.9; }
+}

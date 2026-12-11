@@ -75,7 +75,7 @@ def detect_location_type(columns: list) -> dict:
             }
     
     # Check for region/province/state level
-    region_cols = ['province', 'state', 'region', 'district', 
+    region_cols = ['province', 'state', 'region', 'continent', 'market', 'district', 
                    'county', 'territory', 'area', 'zone', 'city', 'town']
     for col in col_names:
         if any(r in col for r in region_cols):

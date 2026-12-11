@@ -630,28 +630,9 @@ def test_allowed_origins_extend_from_the_environment():
         del os.environ['PRISM_ALLOWED_ORIGINS']
 
 if __name__ == '__main__':
-    tests = [test_valid_select,test_block_drop,test_block_delete,test_block_update,
-             test_block_pragma,test_reserved_word_col,test_table_name_sanitize,
-             test_extract_sql_markdown,test_profiler,test_chart_bar,test_chart_pie,
-             test_chart_scatter,test_api_upload_visible_behaviour,
-             test_cte_and_comments_allowed,test_extract_cuts_trailing_prose,
-             test_schema_question_detection,test_numeric_text_coerced_on_import,
-             test_decimal_comma_vs_thousands,
-             test_describe_table_grounds_values,test_parse_model_output,
-             test_fix_date_like,test_ollama_errors_are_actionable,
-             test_pipeline_repairs_execution_error,
-             test_ambiguous_question_asks_with_options,test_clarify_without_real_options_answers_instead,
-             test_option_click_never_asks_again,test_followup_sends_previous_question_and_sql,
-             test_options_with_made_up_columns_are_dropped,
-             test_ambiguity_trigger_matches_the_eval_questions,test_relative_dates_count_back_from_the_data,
-             test_unnamed_measure_answers_and_offers_other_readings,
-             test_alternative_readings_skip_ids_labels_and_used_measures,
-             test_clarify_options_stand_alone,test_suggestions_fit_the_columns,
-             test_readonly_connection_refuses_writes,test_direct_sql_cannot_write_even_past_the_validator,
-             test_nl_query_runs_read_only_and_still_logs_history,test_local_export_runs_read_only,
-             test_mysql_export_is_read_only_and_reads_dict_rows,test_tls_required_except_on_this_machine,
-             test_remote_server_without_tls_never_receives_the_login,test_origin_guard_refuses_other_sites,
-             test_allowed_origins_extend_from_the_environment]
+    # Every test_ function in this file, in the order written, so a new test
+    # can't be left out of CI by forgetting to list it.
+    tests = [f for name, f in list(globals().items()) if name.startswith('test_') and callable(f)]
     passed = 0
     for t in tests:
         try:

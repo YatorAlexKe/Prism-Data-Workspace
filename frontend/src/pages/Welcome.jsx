@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { SOURCE_KINDS, ORBIT_KINDS, OUTPUTS } from '../welcome/sources.js';
 import PrismFallback from '../welcome/PrismFallback.jsx';
+import { LogoTile, LOGO_KINDS } from '../sourceLogos.jsx';
 
 // Welcome page at "/". A full-screen scene (lazy-loaded three.js) tells the
 // product's story — data sources converge into the prism, a spectrum leaves
@@ -33,7 +34,14 @@ function probeTier() {
     const c = document.createElement('canvas');
     const gl = c.getContext('webgl2');
     if (!gl) return 'none';
+    // Which chip draws the scene. Software rendering (no usable GPU) gets the
+    // 2D still; integrated laptop graphics get the lighter tier, since full
+    // bloom at 60fps keeps them (and a CPU-only laptop) hot.
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const gpu = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
     gl.getExtension('WEBGL_lose_context')?.loseContext();
+    if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpu)) return 'none';
+    if (/intel|uhd|iris|mali|adreno|powervr/i.test(gpu)) return 'low';
   } catch {
     return 'none';
   }
@@ -59,6 +67,7 @@ export default function Welcome() {
   const skipRequested = useRef(false);   // a skip pressed before the scene finished loading
   const labelRefs = useRef([]);
   const outputRefs = useRef([]);
+  const logoRefs = useRef([]);
 
   const reveal = useCallback(() => {
     setRevealed(true);
@@ -67,7 +76,10 @@ export default function Welcome() {
 
   // Write projected label positions straight to the DOM — no React render per frame.
   const onProject = useCallback(({ items, outputs }) => {
-    items.forEach((p, i) => place(labelRefs.current[i], p));
+    items.forEach((p, i) => {
+      place(labelRefs.current[i], p);
+      placeLogo(logoRefs.current[i], p);
+    });
     outputs.forEach((p, i) => place(outputRefs.current[i], p));
   }, []);
 
@@ -82,7 +94,7 @@ export default function Welcome() {
       .then(({ createPrismScene }) => {
         if (disposed) return;
         handle = createPrismScene(canvasRef.current, {
-          items: ORBIT.map(k => ({ shape: k.shape, color: k.color, size: 1 })),
+          items: ORBIT.map(k => ({ shape: k.shape, color: k.color, size: 1, logo: LOGO_KINDS.has(k.kind) })),
           outputs: OUTPUTS,
           returning,
           reducedMotion,
@@ -164,7 +176,9 @@ export default function Welcome() {
           <ul className="welcome-sources-static" aria-label="Supported sources">
             {ORBIT.map(k => (
               <li key={k.kind}>
-                <span className="welcome-dot" style={{ background: k.color }} />
+                {LOGO_KINDS.has(k.kind)
+                  ? <LogoTile kind={k.kind} size={16} className="welcome-chip-logo" />
+                  : <span className="welcome-dot" style={{ background: k.color }} />}
                 {k.label}
               </li>
             ))}
@@ -174,6 +188,14 @@ export default function Welcome() {
 
       {mode === 'webgl' && (
         <>
+          <div className="welcome-logos" aria-hidden="true">
+            {ORBIT.map((k, i) => LOGO_KINDS.has(k.kind) && (
+              <div key={k.kind} ref={el => { logoRefs.current[i] = el; }} className="welcome-logo"
+                data-visible="0" style={{ '--c': k.color }}>
+                <LogoTile kind={k.kind} size={64} />
+              </div>
+            ))}
+          </div>
           <ul className="welcome-labels" aria-label="Supported sources">
             {ORBIT.map((k, i) => (
               <li key={k.kind} ref={el => { labelRefs.current[i] = el; }} className="welcome-label" data-visible="0">
@@ -209,6 +231,18 @@ export default function Welcome() {
       )}
     </div>
   );
+}
+
+// Logo tiles sit on the source's centre and scale with its on-screen size
+// (the tile is drawn at 64px; the 3D glyph is about 0.9 of a tile across).
+function placeLogo(el, p) {
+  if (!el) return;
+  const scale = Math.max(0.05, (p.size * 0.95) / 64);
+  el.style.transform = `translate3d(${p.cx.toFixed(1)}px, ${p.cy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)})`;
+  const vis = p.visible ? '1' : '0';
+  if (el.dataset.visible !== vis) el.dataset.visible = vis;
+  const front = p.front ? '1' : '0';
+  if (el.dataset.front !== front) el.dataset.front = front;
 }
 
 function place(el, p) {

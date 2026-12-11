@@ -79,7 +79,7 @@ export function createPrismScene(canvas, opts) {
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   let useBloom = true;
-  let bloomHalf = false;   // perf step: bloom at half resolution
+  let bloomHalf = tier !== 'high';   // half-resolution bloom: from the start on the low tier, else a perf step
 
   const glowTex = makeGlowTexture();
 
@@ -238,6 +238,10 @@ export function createPrismScene(canvas, opts) {
   const orbiters = items.map((item, i) => {
     const n = items.length;
     const glyph = makeGlyph(item.shape, item.color);
+    // Sources shown with a brand/file-type logo get it as a crisp HTML tile
+    // over the canvas (Welcome.jsx), not as a 3D shape: bloom would turn a
+    // white tile into a blur. The hidden glyph still carries position/scale.
+    if (item.logo) glyph.visible = false;
     scene.add(glyph);
 
     const radius = 3.5 + (i % 3) * 0.42;
@@ -339,6 +343,9 @@ export function createPrismScene(canvas, opts) {
   let raf = 0;
   let last = 0;
   let running = false;
+  // Once the intro has played, nothing moves fast (slow orbit, drifting light),
+  // so frames are capped to an ambient rate: about half the work of 60fps.
+  const AMBIENT_FPS = tier === 'high' ? 30 : 24;
 
   // Frame-time guard: if frames are slow, shed resolution, then bloom quality,
   // then bloom, and finally hand over to the static fallback.
@@ -346,7 +353,9 @@ export function createPrismScene(canvas, opts) {
 
   const tmpV = new THREE.Vector3();
   const projected = {
-    items: orbiters.map(() => ({ x: 0, y: 0, visible: false, front: true })),
+    // x/y: caption anchor below the source. cx/cy/size: the source's centre
+    // and on-screen size, for logo tiles drawn over the canvas.
+    items: orbiters.map(() => ({ x: 0, y: 0, cx: 0, cy: 0, size: 0, visible: false, front: true })),
     outputs: outputGlyphs.map(() => ({ x: 0, y: 0, visible: false })),
   };
 
@@ -439,6 +448,14 @@ export function createPrismScene(canvas, opts) {
     // the glyph's size on every screen.
     orbiters.forEach((o, i) => {
       const p = projected.items[i];
+      // Centre, and a point half a glyph above it, to size logo tiles with perspective.
+      const c = tmpV.copy(o.world).project(camera);
+      p.cx = (c.x * 0.5 + 0.5) * w;
+      p.cy = (-c.y * 0.5 + 0.5) * h;
+      const top = tmpV.copy(o.world);
+      top.y += 0.5 * o.scale;
+      top.project(camera);
+      p.size = Math.abs(p.cy - (-top.y * 0.5 + 0.5) * h) * 2;
       const v = tmpV.copy(o.world);
       v.y -= 0.42 * o.scale;
       v.project(camera);
@@ -466,6 +483,10 @@ export function createPrismScene(canvas, opts) {
 
   function frame(now) {
     if (!running) return;
+    if (t >= T.end && last && now - last < 1000 / AMBIENT_FPS - 1) {
+      raf = requestAnimationFrame(frame);           // ambient: skip this frame
+      return;
+    }
     const raw = last ? (now - last) / 1000 : 1 / 60;
     last = now;
     const dt = Math.min(0.05, raw);                 // smooth motion
@@ -476,7 +497,9 @@ export function createPrismScene(canvas, opts) {
     project();
     if (!revealed && t >= T.reveal) { revealed = true; onReveal(); }
     if (!running) return;                           // watchPerf may hand over to the fallback
-    watchPerf(raw);
+    // Judge the machine during the intro only: the capped ambient rate would
+    // otherwise read as a slow machine and shed quality for no reason.
+    if (t < T.end) watchPerf(raw);
     raf = requestAnimationFrame(frame);
   }
 

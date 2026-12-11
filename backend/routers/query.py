@@ -304,6 +304,38 @@ async def get_history():
     finally:
         conn.close()
 
+@router.get("/query/stats")
+async def history_stats(days: int = 28):
+    """Numbers for the dashboard: the real number of questions asked (the
+    history list stops at 100), questions per day for the last `days` days
+    (zero-filled, oldest first) and how long recent answers took."""
+    init_db()
+    days = max(1, min(days, 365))
+    conn = get_connection()
+    try:
+        total = conn.execute("SELECT COUNT(*) FROM query_history").fetchone()[0]
+        counts = dict(conn.execute(
+            "SELECT date(created_at) AS d, COUNT(*) FROM query_history "
+            "WHERE created_at >= datetime('now', ?) GROUP BY d", (f"-{days - 1} days",)
+        ).fetchall())
+        today = conn.execute("SELECT date('now')").fetchone()[0]
+        per_day = []
+        for i in range(days - 1, -1, -1):
+            d = conn.execute("SELECT date(?, ?)", (today, f"-{i} days")).fetchone()[0]
+            per_day.append({"day": d, "count": counts.get(d, 0)})
+        # Model answers only: direct SQL and previews have no execution time.
+        recent = [r[0] for r in conn.execute(
+            "SELECT execution_ms FROM query_history WHERE execution_ms IS NOT NULL "
+            "ORDER BY created_at DESC LIMIT 20").fetchall()]
+        return {
+            "total": total,
+            "per_day": per_day,
+            "avg_answer_ms": round(sum(recent) / len(recent)) if recent else None,
+            "answers_timed": len(recent),
+        }
+    finally:
+        conn.close()
+
 @router.get("/query/suggestions/{table_name}")
 async def get_suggestions(table_name: str):
     """Starter questions for an empty Query page, built from the table's columns."""

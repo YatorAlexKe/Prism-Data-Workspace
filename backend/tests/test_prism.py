@@ -495,6 +495,28 @@ def test_saved_queries_move_between_projects_and_survive_project_delete():
             assert e.status_code == 404
     _temp_prism_db(check)
 
+def test_history_stats_count_everything_and_fill_empty_days():
+    import asyncio
+    import routers.query as q
+    def check(db):
+        conn = db.get_connection()
+        # 120 questions today (more than the 100 the history list returns), 2 three days ago.
+        for i in range(120):
+            conn.execute("INSERT INTO query_history (table_name, question, sql_query, row_count, execution_ms) "
+                         "VALUES ('s', 'q', 'SELECT 1', 1, ?)", (1000 + i,))
+        for _ in range(2):
+            conn.execute("INSERT INTO query_history (table_name, question, sql_query, row_count, created_at) "
+                         "VALUES ('s', 'q', 'SELECT 1', 1, datetime('now', '-3 days'))")
+        conn.commit()
+        conn.close()
+        out = asyncio.run(q.history_stats(days=7))
+        assert out["total"] == 122
+        assert len(out["per_day"]) == 7 and out["per_day"][-1]["count"] == 120
+        assert out["per_day"][-4]["count"] == 2
+        assert sum(d["count"] for d in out["per_day"]) == 122
+        assert out["answers_timed"] == 20            # only timed (model) answers, latest 20
+    _temp_prism_db(check)
+
 def test_local_export_runs_read_only():
     import asyncio
     from fastapi import HTTPException

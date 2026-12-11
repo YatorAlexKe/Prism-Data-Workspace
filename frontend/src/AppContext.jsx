@@ -53,9 +53,10 @@ export function AppProvider({ children }) {
 
   const loadHistoryCount = useCallback(async () => {
     try {
-      const res = await fetch(`${API}/query/history`);
+      // The real total: the history list itself stops at the latest 100.
+      const res = await fetch(`${API}/query/stats?days=1`);
       const data = await res.json();
-      setHistoryCount((data.history || []).length);
+      setHistoryCount(data.total ?? 0);
     } catch (e) { }
   }, []);
 

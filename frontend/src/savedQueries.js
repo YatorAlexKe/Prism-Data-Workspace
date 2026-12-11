@@ -1,6 +1,8 @@
 // Opening a saved query: the Query page picks this up on arrival, re-runs the
 // saved SQL and shows the fresh result (data may have changed since saving).
 export const RUN_SAVED_KEY = 'prism:run-saved';
+// A question typed on the Dashboard, asked as soon as the Query page opens.
+export const ASK_NOW_KEY = 'prism:ask-now';
 
 export function openSavedQuery(navigate, app, q) {
   sessionStorage.setItem(RUN_SAVED_KEY, JSON.stringify({
